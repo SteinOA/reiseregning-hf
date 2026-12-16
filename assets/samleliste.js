@@ -1,0 +1,31 @@
+/* Reiseregning – summer per person til kassereren. */
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory(require("./beregning.js"));
+  else root.Samleliste = factory(root.Beregning);
+})(typeof self !== "undefined" ? self : this, function (B) {
+  "use strict";
+  /* Summerer lister per person. Kontonummeret er med i nøkkelen: to kontoer blir to utbetalinger. */
+  function perPerson(lister) {
+    const m = new Map();
+    for (const l of lister) {
+      const til = B.mottaker(l), n = til.navn.trim().toLowerCase() + "|" + til.konto.replace(/\D/g, "");
+      if (!m.has(n)) m.set(n, { navn: til.navn, konto: til.konto, antall: 0, km10: 0, sum: 0 });
+      const p = m.get(n); p.antall++; p.km10 += l.sum.km10; p.sum += l.sum.sum;
+    }
+    return [...m.values()].sort((a, b) => a.navn.localeCompare(b.navn, "nb"));
+  }
+
+  /* Alle personer: de kassereren har lagt inn, og de som har sendt inn noe. Kobles på e-post, ellers på navn. Det personen selv har skrevet i «Om meg» (egen) gjelder, ellers siste innsending. */
+  function folk(lister, register = []) {
+    const n = t => (t || "").replace(/\s+/g, " ").trim().toLowerCase(), ut = register.map(p => ({ ...p, lister: [] }));
+    for (const l of [...lister].sort((a, b) => b.innsendt.localeCompare(a.innsendt) || (b.klokken || "").localeCompare(a.klokken || ""))) {
+      let p = ut.find(p => l.eier && p.lister.some(x => x.eier === l.eier)) || ut.find(p => p.epost && n(p.epost) === n(l.epost)) || ut.find(p => n(p.navn) === n(l.person.navn) && !(p.epost && l.epost) && !(l.eier && p.lister.some(x => x.eier)));
+      if (!p) ut.push(p = { ...l.person, epost: l.epost || "", lister: [] });
+      if (!p.lister.length) for (const f of ["konto", "telefon", "adresse", "poststed"]) p[f] = (p.egen && p[f]) || l.person[f] || p[f];
+      p.lister.push(l);
+    }
+    return ut.sort((a, b) => a.navn.localeCompare(b.navn, "nb"));
+  }
+
+  return { perPerson, folk };
+});

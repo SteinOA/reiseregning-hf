@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://graph.microsoft.com https://login.microsoftonline.com https://*.sharepoint.com; frame-src 'self' https://login.microsoftonline.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#1B4F8F">
+<meta name="apple-mobile-web-app-title" content="Reiseregning">
+<title>Prøv Reiseregning</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="assets/icon-192.png?v=2">
+<link rel="apple-touch-icon" href="assets/icon-180.png?v=2">
+<link rel="stylesheet" href="assets/stil.css?v=0d1dc5c">
+</head>
+<body>
+<svg hidden aria-hidden="true">
+  <symbol id="i-kamera" viewBox="0 0 24 24"><path d="M4 7.5h3.2L9 5h6l1.8 2.5H20a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 18V9A1.5 1.5 0 0 1 4 7.5z"/><circle cx="12" cy="13.2" r="3.6"/></symbol>
+  <symbol id="i-bilde" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="1.8"/><circle cx="8.3" cy="9.5" r="1.6"/><path d="M3.5 17.5l5-4.5 3.5 3 4-4.5 4.7 5"/></symbol>
+  <symbol id="i-binders" viewBox="0 0 24 24"><path d="M20.5 11.3l-8.3 8.3a5.2 5.2 0 0 1-7.4-7.4l8.5-8.5a3.5 3.5 0 0 1 4.9 4.9l-8.4 8.4a1.7 1.7 0 0 1-2.4-2.4l7.6-7.6"/></symbol>
+</svg>
+<div class="test" id="testlinje" hidden>Prøveside for styret i Hørselsforbundet Østfold. Oppdiktede personer. Ingenting lagres eller sendes.</div>
+<main>
+<img class="logo" id="logo" alt="">
+<nav aria-label="Meny" hidden><a href="#/" class="inne">Forside</a><a href="#/meg" class="inne">Om meg</a><a href="#/kasserer" class="inne" id="navKasserer" hidden>Kasserer</a><a href="#/veiledning">Hjelp til innlogging</a></nav>
+
+<section id="inn" hidden>
+  <h1 tabindex="-1">Logg inn</h1>
+  <p>Bruk den vanlige Microsoft-kontoen din i laget.</p>
+  <button type="button" class="btn hoved" id="loggInn">Logg inn med Microsoft</button>
+  <p class="hint">Spør Microsoft om du vil forbli pålogget? Svar <strong>Ja</strong>. Da slipper du som regel å logge inn neste gang.</p>
+  <button type="button" class="btn" id="annenKonto" hidden>Bruk en annen konto</button>
+  <button type="button" class="btn" id="visVeiledning" aria-expanded="false" aria-controls="veilBoks">Første gang? Slik setter du opp innloggingen</button>
+  <div id="veilBoks" class="veiledning" hidden>
+    <p class="hint" id="veilSteg" aria-live="polite"></p>
+    <h2 id="veilTittel" tabindex="-1"></h2>
+    <div id="veilTekst"></div>
+    <div class="to"><button type="button" class="btn" id="veilTilbake">Tilbake</button><button type="button" class="btn hoved" id="veilNeste">Neste</button></div>
+  </div>
+</section>
+
+<section id="veiledning" hidden>
+  <h1 tabindex="-1">Hjelp til innlogging</h1>
+  <div id="veilPlass"></div>
+</section>
+
+<section id="hjem" hidden>
+  <h1 tabindex="-1">Kjøring og kvitteringer</h1>
+  <div class="nye">
+    <a class="btn hoved" href="#/tur/ny">Ny kjøring</a>
+    <a class="btn hoved" href="#/utlegg/ny"><span>Ny kvittering <span class="ny2">(utlegg)</span></span></a>
+    <a class="btn" id="nyTapt" href="#/tapt/ny" hidden>Tapt arbeidsfortjeneste</a>
+  </div>
+  <h2>Lagret – husk å sende inn</h2>
+  <ul class="kort" id="turliste"></ul>
+  <div id="klar">
+    <div class="sum"><span>Du får utbetalt</span><span id="hjemSum"></span></div>
+    <a class="btn hoved" href="#/send">Se over og send inn</a>
+  </div>
+  <h2>Sendt inn</h2>
+  <ul class="kort" id="sendtliste"></ul>
+  <h2>Spørsmål?</h2>
+  <p>Spørsmål om reiseregningen eller utbetalingen? Ta kontakt med kassereren:</p>
+  <ul class="kort"><li class="kontakt" id="hKontakt"></li></ul>
+  <div id="mittExcel" hidden><h2>Mitt Excel-ark</h2>
+    <p>Alt du har sendt inn, med summer og hva som er utbetalt.</p>
+    <div class="knapper"><button type="button" class="btn" id="mittLast">Last ned Excel</button><button type="button" class="btn" id="mittSend">Send på e-post</button></div></div>
+  <details id="botte" hidden><summary id="botteTittel">Søppelbøtte</summary>
+    <p class="hint">Det som ligger her, sendes ikke inn. Trykk på en rad for å se den eller hente den tilbake. Den ryddes bort etter 30 dager.</p>
+    <ul class="kort" id="botteliste"></ul>
+  </details>
+</section>
+
+<section id="tur" hidden>
+  <h1 tabindex="-1" id="turTittel">Ny kjøring</h1>
+  <details id="forslag" hidden>
+    <summary>Samme tur som før?</summary>
+    <p class="hint">Trykk på en tur, så fylles den ut. Du velger dato selv.</p>
+    <ul class="kort" id="forslagliste"></ul>
+  </details>
+  <form id="turskjema" autocomplete="off" novalidate aria-labelledby="turTittel">
+    <div class="to">
+      <div class="field"><label for="avreise">Avreise *</label><input id="avreise" name="avreise" type="date" required data-err="avreiseErr"><span class="err" id="avreiseErr">Velg en dato i 2026 eller 2027, ikke fram i tid.</span></div>
+      <div class="field"><label for="hjemkomst">Hjemkomst *</label><input id="hjemkomst" name="hjemkomst" type="date" required data-err="hjemkomstErr"><span class="err" id="hjemkomstErr">Kan ikke være før avreise eller fram i tid.</span></div>
+    </div>
+    <p class="hint utgifthint">Datoen turen ble kjørt. Trykk på datoen for å endre den.</p>
+    <div class="field"><label for="arrangement">Arrangement *</label><input id="arrangement" name="arrangement" required maxlength="120" aria-describedby="arrHint" data-err="arrErr"><span class="err" id="arrErr">Skriv hva du var på.</span><span class="hint" id="arrHint">For eksempel «Julehygge Bergheim».</span></div>
+    <div class="field"><label for="formal">Formål *</label><input id="formal" name="formal" required maxlength="160" aria-describedby="formHint" data-err="formErr"><span class="err" id="formErr">Skriv hvorfor du kjørte.</span><span class="hint" id="formHint">For eksempel «Frakte gevinster og hjelpe til».</span></div>
+    <div class="field"><label for="fra">Fra *</label><input id="fra" name="fra" required maxlength="120" data-err="fraErr"><span class="err" id="fraErr">Skriv hvor turen startet.</span></div>
+    <div class="field"><label for="til">Til *</label><input id="til" name="til" required maxlength="120" data-err="tilErr"><span class="err" id="tilErr">Skriv hvor du kjørte.</span></div>
+    <label class="sjekk"><input type="checkbox" id="turRetur" name="turRetur"> Jeg kjørte tilbake til samme sted</label>
+    <div class="field"><label for="km">Kilometer til sammen *</label><input id="km" name="km" inputmode="decimal" required autocomplete="off" aria-describedby="kmHint" data-err="kmErr"><span class="err" id="kmErr">Skriv antall kilometer, for eksempel 42 eller 42,5.</span><span class="hint" id="kmHint">Hele turen, begge veier hvis du kjørte tilbake.</span></div>
+    <div class="field"><label for="omkjoring">Omkjøring eller lokal kjøring</label><input id="omkjoring" name="omkjoring" maxlength="200" aria-describedby="omHint"><span class="hint" id="omHint">Bare hvis du kjørte en omvei. Skriv hvorfor.</span></div>
+    <fieldset><legend>Passasjerer</legend>
+      <p class="hint">Du får 1 kr ekstra per km for hver passasjer.</p>
+      <div id="passasjerer"></div>
+      <button type="button" class="btn" id="nyPass">＋ Legg til passasjer</button>
+    </fieldset>
+    <div class="to">
+      <div class="field"><label for="bom">Bom (kr)</label><input id="bom" name="bom" inputmode="decimal" autocomplete="off" data-err="bomErr"><span class="err" id="bomErr">Skriv et beløp, for eksempel 37,50.</span></div>
+      <div class="field"><label for="parkering">Parkering (kr)</label><input id="parkering" name="parkering" inputmode="decimal" autocomplete="off" data-err="parkErr"><span class="err" id="parkErr">Skriv et beløp, for eksempel 45.</span></div>
+      <div class="field"><label for="mat">Mat (kr)</label><input id="mat" name="mat" inputmode="decimal" autocomplete="off" data-err="matErr"><span class="err" id="matErr">Skriv et beløp, for eksempel 189.</span></div>
+      <div class="field"><label for="overnatting">Overnatting (kr)</label><input id="overnatting" name="overnatting" inputmode="decimal" autocomplete="off" data-err="overnattingErr"><span class="err" id="overnattingErr">Skriv et beløp, for eksempel 1290.</span></div>
+    </div>
+    <div class="to annet">
+      <div class="field"><label for="annet1hva">Annet, skriv hva</label><input id="annet1hva" name="annet1hva" maxlength="60" data-err="annet1hvaErr"><span class="err" id="annet1hvaErr">Skriv hva beløpet gjelder.</span></div>
+      <div class="field"><label for="annet1">Beløp (kr)</label><input id="annet1" name="annet1" inputmode="decimal" autocomplete="off" data-err="annet1Err"><span class="err" id="annet1Err">Skriv et beløp, for eksempel 120.</span></div>
+    </div>
+    <div class="to annet">
+      <div class="field"><label for="annet2hva">Annet, skriv hva</label><input id="annet2hva" name="annet2hva" maxlength="60" data-err="annet2hvaErr"><span class="err" id="annet2hvaErr">Skriv hva beløpet gjelder.</span></div>
+      <div class="field"><label for="annet2">Beløp (kr)</label><input id="annet2" name="annet2" inputmode="decimal" autocomplete="off" data-err="annet2Err"><span class="err" id="annet2Err">Skriv et beløp, for eksempel 120.</span></div>
+    </div>
+    <p class="hint utgifthint">Bare det du har betalt selv. Legg ved kvittering.</p>
+    <fieldset><legend>Kvitteringer</legend>
+      <div class="picks">
+        <label class="btn pick"><svg class="tegn" aria-hidden="true"><use href="#i-kamera"/></svg>Ta bilde<input type="file" id="kamera" accept="image/*" capture="environment"></label>
+        <label class="btn pick"><svg class="tegn" aria-hidden="true"><use href="#i-bilde"/></svg>Fra bilder<input type="file" id="bilder" accept="image/*" multiple></label>
+        <label class="btn pick"><svg class="tegn" aria-hidden="true"><use href="#i-binders"/></svg>Fra fil<input type="file" id="opplast" accept="application/pdf,.pdf,.jpg,.jpeg,.png" multiple></label>
+      </div>
+      <ul class="filer" id="filer"></ul>
+    </fieldset>
+    <label class="sjekk" id="tAnnenValg"><input type="checkbox" id="tAnnen" name="tAnnen"> Pengene skal til et annet kontonummer enn mitt</label>
+    <div id="tAnnenFelt" hidden>
+      <div class="field"><label for="tEier">Hvem tilhører kontoen? *</label><input id="tEier" name="tEier" maxlength="80" autocomplete="off" aria-describedby="tEierHint" data-err="tEierErr"><span class="err" id="tEierErr">Skriv hvem kontoen tilhører.</span><span class="hint" id="tEierHint">For eksempel navnet på laget som eier kortet.</span></div>
+      <div class="field"><label for="tKonto">Kontonummer pengene skal til *</label><input id="tKonto" name="tKonto" inputmode="numeric" maxlength="20" autocomplete="off" data-err="tKontoErr"><span class="err" id="tKontoErr">Skriv kontonummeret.</span><span class="hint">11 siffer. Pengene for denne turen betales hit, ikke til deg.</span></div>
+    </div>
+    <div class="sum"><span>Sum for turen</span><span id="turSum">–</span></div>
+    <button type="submit" class="btn hoved" id="turSend">Send inn reiseregningen</button>
+    <button type="button" class="btn" id="turMer">Lagre og legg til mer</button>
+    <a class="btn" href="#/">Tilbake</a>
+    <button type="button" class="lenke slett" id="slettTur">Slett kjøringen</button>
+  </form>
+</section>
+
+<section id="utlegg" hidden>
+  <h1 tabindex="-1" id="utleggTittel">Ny kvittering (utlegg)</h1>
+  <p id="uIntro">For noe du har kjøpt til foreningen.</p>
+  <form id="utleggskjema" autocomplete="off" novalidate aria-labelledby="utleggTittel">
+    <fieldset><legend id="uLegend">Kvittering *</legend>
+      <div class="picks">
+        <label class="btn pick"><svg class="tegn" aria-hidden="true"><use href="#i-kamera"/></svg>Ta bilde<input type="file" id="uKamera" accept="image/*" capture="environment"></label>
+        <label class="btn pick"><svg class="tegn" aria-hidden="true"><use href="#i-bilde"/></svg>Fra bilder<input type="file" id="uBilder" accept="image/*" multiple></label>
+        <label class="btn pick"><svg class="tegn" aria-hidden="true"><use href="#i-binders"/></svg>Fra fil<input type="file" id="uOpplast" accept="application/pdf,.pdf,.jpg,.jpeg,.png" multiple></label>
+      </div>
+      <ul class="filer" id="uFiler"></ul>
+    </fieldset>
+    <div class="field" id="uBelopFelt"><label for="uBelop">Beløp (kr) *</label><input id="uBelop" name="uBelop" inputmode="decimal" required autocomplete="off" data-err="uBelopErr"><span class="err" id="uBelopErr">Skriv beløpet, for eksempel 249 eller 249,50.</span></div>
+    <div id="uTaptFelt" hidden>
+      <div class="to">
+        <div class="field"><label for="uTimer">Antall timer *</label><input id="uTimer" name="uTimer" inputmode="decimal" required autocomplete="off" data-err="uTimerErr"><span class="err" id="uTimerErr">Skriv antall timer, for eksempel 4 eller 7,5. Høyst 24.</span></div>
+        <div class="field"><label for="uTimelonn">Kroner per time *</label><input id="uTimelonn" name="uTimelonn" inputmode="decimal" required autocomplete="off" data-err="uTimelonnErr"><span class="err" id="uTimelonnErr">Skriv et beløp, for eksempel 250.</span></div>
+      </div>
+      <div class="sum"><span>Sum</span><span id="uTaptSum">–</span></div>
+    </div>
+    <fieldset class="kortvalg" id="uKortvalg"><legend>Hvordan ble det betalt? *</legend>
+      <label><input type="radio" name="kort" value="forening"><span><strong>Foreningens bankkort</strong><small>Du sender bare inn kvitteringen.</small></span></label>
+      <label><input type="radio" name="kort" value="eget"><span><strong>Mitt eget bankkort</strong><small>Du får pengene tilbake.</small></span></label>
+      <label id="annetValg"><input type="radio" name="kort" value="annet"><span><strong>Et annet bankkort</strong><small>Pengene går til den som eier kortet.</small></span></label>
+      <label><input type="radio" name="kort" value="betalt"><span><strong>Jeg har allerede fått pengene</strong><small>Du sender bare inn kvitteringen.</small></span></label>
+      <span class="err" id="kortErr">Velg hvordan det ble betalt.</span>
+    </fieldset>
+    <div id="annetKort" hidden>
+      <div class="field"><label for="uEier">Hvem eier kortet? *</label><input id="uEier" name="uEier" maxlength="80" autocomplete="off" aria-describedby="uEierHint" data-err="uEierErr"><span class="err" id="uEierErr">Skriv hvem som eier kortet.</span><span class="hint" id="uEierHint">For eksempel et annet lag eller en annen forening.</span></div>
+      <div class="field"><label for="uKonto">Kontonummer pengene skal til *</label><input id="uKonto" name="uKonto" inputmode="numeric" maxlength="20" autocomplete="off" data-err="uKontoErr"><span class="err" id="uKontoErr">Skriv kontonummeret.</span><span class="hint">11 siffer. Pengene betales hit, ikke til deg.</span></div>
+    </div>
+    <div class="field"><label for="uDato" id="uDatoNavn">Dato på kvitteringen *</label><input id="uDato" name="uDato" type="date" required data-err="uDatoErr"><span class="err" id="uDatoErr">Velg en dato i 2026 eller 2027, ikke fram i tid.</span><span class="hint" id="uDatoHint">Datoen som står på kvitteringen. Trykk på datoen for å endre den.</span></div>
+    <div class="field"><label for="uHva" id="uHvaNavn">Hva kjøpte du? *</label><input id="uHva" name="uHva" required maxlength="120" aria-describedby="uHvaHint" data-err="uHvaErr"><span class="err" id="uHvaErr">Skriv hva du kjøpte.</span><span class="hint" id="uHvaHint">For eksempel «Kaffe og kaker».</span></div>
+    <div class="field"><label for="uFormal">Formål *</label><input id="uFormal" name="uFormal" required maxlength="160" aria-describedby="uFormHint" data-err="uFormErr"><span class="err" id="uFormErr">Skriv hva det var til.</span><span class="hint" id="uFormHint">For eksempel «Pårørendekafé i desember».</span></div>
+    <button type="submit" class="btn hoved" id="uSend">Send inn kvitteringen</button>
+    <button type="button" class="btn" id="uMer">Lagre og legg til mer</button>
+    <a class="btn" href="#/">Tilbake</a>
+    <button type="button" class="lenke slett" id="slettUtlegg">Slett kvitteringen</button>
+  </form>
+</section>
+
+<section id="meg" hidden>
+  <h1 tabindex="-1" id="megTittel" aria-describedby="megForst">Om meg</h1>
+  <p id="megForst"></p>
+  <p>Dette må stå på det du sender inn. Du fyller det ut bare én gang. Kassereren ser det i Excel-arket.</p>
+  <form id="megskjema" autocomplete="off" novalidate aria-labelledby="megTittel">
+    <div class="field"><label for="megA">Navn *</label><input id="megA" name="megA" autocomplete="ingen-forslag" required maxlength="80" data-err="navnErr"><span class="err" id="navnErr">Skriv navnet ditt.</span></div>
+    <div class="field"><label for="megB">Adresse *</label><input id="megB" name="megB" autocomplete="ingen-forslag" required maxlength="100" data-err="adrErr"><span class="err" id="adrErr">Skriv adressen din.</span></div>
+    <div class="to post"><div class="field"><label for="megP">Postnummer *</label><input id="megP" name="megP" inputmode="numeric" autocomplete="ingen-forslag" required maxlength="4" data-err="postErr"><span class="err" id="postErr">Skriv 4 siffer.</span></div>
+    <div class="field"><label for="megC">Sted *</label><input id="megC" name="megC" autocomplete="ingen-forslag" required maxlength="55" data-err="stedErr"><span class="err" id="stedErr">Skriv stedet, for eksempel Fredrikstad.</span></div></div>
+    <div class="field"><label for="megD">Telefon *</label><input id="megD" name="megD" inputmode="tel" autocomplete="ingen-forslag" required maxlength="20" data-err="tlfErr"><span class="err" id="tlfErr">Skriv telefonnummeret ditt, 8 siffer.</span></div>
+    <div class="field"><label for="konto">Kontonummer *</label><input id="konto" name="konto" inputmode="numeric" autocomplete="off" required aria-describedby="kontoHint" data-err="kontoErr"><span class="err" id="kontoErr"></span><span class="hint" id="kontoHint">Her får du pengene. Du kan lime det inn fra banken, med eller uten punktum.</span></div>
+    <button type="submit" class="btn hoved">Lagre</button>
+  </form>
+  <h2>Innlogging</h2>
+  <p>Du er logget inn som <strong id="hvem"></strong>.</p>
+  <button type="button" class="btn" id="loggUt">Logg ut</button>
+</section>
+
+<section id="send" hidden>
+  <h1 tabindex="-1" id="sendTittel">Send inn reiseregningen</h1>
+  <p class="ikkesendt">Ikke sendt ennå. Se over, og trykk på knappen nederst.</p>
+  <ul class="kort" id="sendTurer"></ul>
+  <div class="sum"><span>Du får utbetalt</span><span id="sendSum"></span></div>
+  <p class="hint" id="sendKonto" aria-live="polite"></p>
+  <div class="sum kort2" id="sendKort" hidden><span>Bare kvittering.<br>Dette får du ikke utbetalt.</span><span id="sendKortSum"></span></div>
+  <p class="err" id="manglerKvitt"></p>
+  <p>Når du sender inn, bekrefter du at opplysningene er riktige.</p>
+  <div class="fast"><button type="button" class="btn hoved" id="sendKnapp">Send inn</button></div>
+  <a class="btn" href="#/">Tilbake</a>
+</section>
+
+<section id="kasserer" hidden>
+  <h1 tabindex="-1">Kasserer</h1>
+  <p>Spørsmål om reiseregningen eller utbetalingen? Ta kontakt:</p>
+  <ul class="kort"><li class="kontakt" id="kKontakt"><strong id="kNavn"></strong></li></ul>
+  <div id="kassererdel">
+  <div class="venstre">
+  <h2>Bare for kassereren</h2>
+  <p class="hint" id="kunLese" hidden>Du har lesetilgang som revisor. Du kan se alt, men ikke endre noe.</p>
+  <p>Her kommer alle reiseregninger og kvitteringer som er sendt inn. Merk dem som utbetalt når du har betalt i banken. Appen betaler ikke selv.</p>
+  <h2>Til utbetaling per person</h2>
+  <ul class="kort" id="personer"></ul>
+  <div class="sum"><span>Til utbetaling</span><span id="kassSum"></span></div>
+  <h2>Innsendte lister</h2>
+  <div id="innsendte"></div>
+  <p id="betaltHint" class="betalthint">Når pengene er sendt i banken: trykk på den gule «Til utbetaling» og svar «Ja, utbetalt». Da kommer haken av seg selv. Du kan angre ved å trykke på knappen en gang til.</p>
+  <div class="knapper"><button type="button" class="btn hoved" id="betalt" hidden>Merk avkryssede som utbetalt<br><small>(sett hake i ruten «Betalt» når pengene er sendt i banken)</small></button></div>
+  <h2>Excel-arket</h2>
+  <p>Arket ligger på SharePoint. Åpne det her når du vil se eller endre noe. En kopi er bare til å lese.</p>
+  <div class="knapper"><a class="btn" id="aapneExcel" target="_blank" rel="noopener">Åpne Excel-arket</a><a class="btn" id="aapneExcel2" target="_blank" rel="noopener" hidden>Åpne Excel i fjor</a><a class="btn" id="aapneMappe" target="_blank" rel="noopener" hidden>Åpne mappen på SharePoint</a><button type="button" class="btn" id="excel">Last ned kopi</button><button type="button" class="btn" id="excelSend">Send kopi på e-post</button></div>
+  <h2>Personer</h2>
+  <p>Alle som kan få utbetalt. De står også i Excel-arket. Den som sender inn noe, kommer med av seg selv.</p>
+  <ul class="kort" id="folk"></ul>
+  <button type="button" class="btn" id="nyPerson">Legg til person</button>
+  <div id="testdel">
+  <h2>Bare for testen</h2>
+  <button type="button" class="btn fare" id="slettProver">Slett mine prøvelister</button>
+  </div>
+  </div>
+  <aside class="sider" id="detalj" tabindex="0" aria-label="Innholdet i det du har valgt"></aside>
+  </div>
+</section>
+<div id="melding" role="status" aria-live="polite"></div>
+</main>
+<dialog id="sendtVindu" aria-labelledby="sendtTittel">
+  <div class="topp"><h2 id="sendtTittel"></h2><button type="button" class="btn" id="endreSendt">Endre</button><button type="button" class="btn hoved kryss" id="kryssSendt" aria-label="Lukk">×</button></div>
+  <p class="hint" id="storHint">Trykk på bildet, eller bruk to fingre, for å gjøre det større.</p>
+  <div class="sider" id="sider" tabindex="0"></div>
+  <button type="button" class="btn hoved" id="lukkSendt">Lukk</button>
+</dialog>
+<dialog id="folkVindu" aria-labelledby="folkTittel">
+  <form id="folkSkjema" autocomplete="off" novalidate>
+  <h2 id="folkTittel"></h2>
+  <div class="field"><label for="folkNavn">Navn *</label><input id="folkNavn" name="folkA" autocomplete="ingen-forslag" maxlength="80"></div>
+  <div class="field"><label for="folkKonto">Kontonummer</label><input id="folkKonto" name="folkB" inputmode="numeric" autocomplete="off"></div>
+  <div class="field"><label for="folkTelefon">Telefon</label><input id="folkTelefon" name="folkF" inputmode="tel" autocomplete="ingen-forslag" maxlength="20"></div>
+  <div class="field"><label for="folkAdresse">Adresse</label><input id="folkAdresse" name="folkC" autocomplete="ingen-forslag" maxlength="100"></div>
+  <div class="to post"><div class="field"><label for="folkPost">Postnummer</label><input id="folkPost" name="folkG" inputmode="numeric" autocomplete="ingen-forslag" maxlength="4"></div>
+  <div class="field"><label for="folkSted">Sted</label><input id="folkSted" name="folkD" autocomplete="ingen-forslag" maxlength="55"></div></div>
+  <div class="field"><label for="folkEpost">E-post</label><input id="folkEpost" name="folkE" inputmode="email" autocomplete="ingen-forslag" maxlength="100" aria-describedby="folkHint"><span class="hint" id="folkHint">Den personen logger inn i appen med, hvis personen bruker appen.</span></div>
+  <p id="folkFeil" role="alert"></p>
+  <button type="submit" class="btn hoved">Lagre</button><button type="button" class="btn" id="folkAvbryt">Avbryt</button><button type="button" class="btn fare" id="folkFjern">Fjern fra listen</button>
+  </form>
+</dialog>
+<dialog id="excelVindu" aria-labelledby="excelTittel">
+  <form id="excelSkjema" autocomplete="off" novalidate>
+  <h2 id="excelTittel">Send Excel-arket på e-post</h2>
+  <p id="excelTekst"></p>
+  <div class="field"><label for="excelTil">Send til</label><input id="excelTil" name="excelTil" inputmode="email" autocomplete="ingen-forslag" maxlength="100"></div>
+  <p id="excelFeil" role="alert"></p>
+  <button type="submit" class="btn hoved">Send</button><button type="button" class="btn" id="excelAvbryt">Avbryt</button>
+  </form>
+</dialog>
+<dialog id="sporsmal" aria-labelledby="sporTittel" aria-describedby="sporTekst">
+  <h2 id="sporTittel"></h2>
+  <p id="sporTekst"></p>
+  <div id="sporKnapper"></div>
+</dialog>
+<script src="assets/oppsett.js?v=0d1dc5c"></script>
+
+<script src="assets/m365.js?v=0d1dc5c"></script>
+<script src="assets/beregning.js?v=0d1dc5c"></script>
+<script src="assets/pdf-lib.min.js?v=0d1dc5c"></script>
+<script src="assets/pdf.js?v=0d1dc5c"></script>
+<script src="assets/samleliste.js?v=0d1dc5c"></script>
+<script src="assets/oversikt.js?v=0d1dc5c"></script>
+<script src="assets/epost.js?v=0d1dc5c"></script>
+<script src="assets/aapenbok.js?v=0d1dc5c"></script>
+<script src="assets/lager.js?v=0d1dc5c"></script>
+<script src="assets/app.js?v=0d1dc5c"></script>
+</body>
+</html>

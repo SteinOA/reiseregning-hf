@@ -1,0 +1,810 @@
+/* Reiseregning – skjermbildene. */
+"use strict";
+const B = Beregning, $ = id => document.getElementById(id);
+const idag = () => B.naa().dato;
+const el = (tag, egenskaper = {}, ...barn) => { const e = Object.assign(document.createElement(tag), egenskaper); e.append(...barn); return e; };
+let meldTid; // vanlige meldinger forsvinner av seg selv, feil blir stående
+const meld = (t, feil, angre) => { clearTimeout(meldTid); $("melding").textContent = t || ""; if (t && angre) $("melding").append(el("button", { type: "button", className: "btn", textContent: "Angre", onclick: angre })); $("melding").className = feil ? "feil" : ""; if (t && !feil) meldTid = setTimeout(meld, angre ? 20000 : 6000); };
+const antall = (n, en, flere) => n + " " + (n === 1 ? en : flere);
+let kassererIListen = false, leserIListen = false; const erKasserer = () => M365.erKasserer() || kassererIListen;
+/* Roller under Personer. Bare administrator (de faste i oppsettet) kan endre dem. Kasserer: alt på kassererens side. Revisor: kan se, ikke endre.
+   De andre rollene viser bare hvem som er hva, og gir ingen ekstra tilgang. */
+const ROLLER = ["Leder", "Nestleder", "Kasserer", "Sekretær", "Styremedlem", "Varamedlem", "Revisor", "Medlem"];
+const roller = p => Array.isArray(p.roller) ? p.roller : p.rolle ? [p.rolle] : p.kasserer === true ? ["Kasserer"] : []; // én person kan ha flere roller
+const erKassRolle = p => roller(p).includes("Kasserer"), kanSe = () => erKasserer() || leserIListen;
+const erMeg = p => (p.epost || "").toLowerCase() === M365.epost();
+let Lager, tur = null, endret = false, sisteHash = "#/", nesteMelding = "", nesteAngre = null, urler = [];
+const blobUrl = b => { const u = URL.createObjectURL(b); urler.push(u); return u; };
+
+$("logo").src = OPPSETT.logo.fil; $("logo").alt = OPPSETT.logo.tekst; document.title = OPPSETT.navn; document.querySelector('meta[name="apple-mobile-web-app-title"]').content = OPPSETT.kortnavn; $("testlinje").hidden = !OPPSETT.test; $("annetValg").hidden = $("tAnnenValg").hidden = !OPPSETT.annetKort;
+if (OPPSETT.farge) { for (const [n, f] of Object.entries({ "--blaa": OPPSETT.farge, "--melding": OPPSETT.farge, ...OPPSETT.stil })) document.documentElement.style.setProperty(n, f); document.querySelector("meta[name=theme-color]").content = OPPSETT.farge; } // lagets egen hovedfarge
+$("nyTapt").hidden = !OPPSETT.tapt; for (const id in OPPSETT.tekster || {}) $(id).textContent = OPPSETT.tekster[id]; // egne eksempler for laget
+
+/* ===== Sider (egen adresse per side, så tilbakeknappen på mobilen virker) ===== */
+async function vis() {
+  const h = location.hash || "#/";
+  if (endret && h !== sisteHash) {
+    history.replaceState(null, "", sisteHash); // bli i skjemaet til spørsmålet er besvart
+    const svar = await spor("Vil du lagre " + (/\/ny(\?|$)/.test(sisteHash) ? "det du har skrevet?" : "endringen?"), "", "Lagre", "Ikke lagre");
+    if (svar === "ja") return lagre(h);
+    if (svar === "nei") { endret = false; location.replace(h); }
+    return;
+  }
+  sisteHash = h; meld(nesteMelding || "Henter …"); const hilsen = nesteMelding, angre = nesteAngre; nesteMelding = ""; nesteAngre = null; let sagt = hilsen, forst = "";
+  urler.forEach(u => URL.revokeObjectURL(u)); urler = [];
+  const [side, id] = h.split("?")[0].slice(2).split("/"), fraLenke = new URLSearchParams(h.split("?")[1] || "");
+  let navn = ["tur", "utlegg", "meg", "send", "kasserer", "veiledning"].includes(side) ? side : side === "tapt" && OPPSETT.tapt ? "utlegg" : "hjem";
+  try {
+    if (navn === "send" && !(await Lager.turer()).length) navn = "hjem";
+    if (navn === "send") { const p = await Lager.person(); if (!p || !B.poststed(p.poststed) || !B.telefon(p.telefon)) { navn = "meg"; sagt = ""; forst = p ? (B.poststed(p.poststed) ? "Telefonnummeret" : "Postnummeret") + " ditt mangler. Skriv det inn, så kan du sende inn." : "Fyll ut dette først. Så kan du sende inn."; } }
+    if (["tur", "utlegg"].includes(navn) && !(await hentTur(id, side, fraLenke))) { navn = "hjem"; sagt = fraLenke.get("ref") ? "Denne turen er allerede sendt inn." : "Den finnes ikke lenger."; history.replaceState(null, "", "#/"); sisteHash = "#/"; }
+    $("megForst").textContent = forst; // blir stående øverst til man har lagret
+    await { hjem, tur: () => visTur(id, fraLenke), utlegg: () => visUtlegg(id), meg, send: visSend, kasserer, veiledning }[navn]();
+    if (sisteHash !== (location.hash || "#/")) return; // brukeren har gått videre imens
+    meld(sagt, false, sagt === hilsen ? angre : null);
+  } catch (e) { meld(e.message, true); }
+  for (const s of document.querySelectorAll("main>section")) s.hidden = s.id !== navn;
+  for (const a of document.querySelectorAll("nav a")) {
+    if (a.getAttribute("href") === "#/" + (navn === "hjem" ? "" : navn)) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  }
+  scrollTo(0, 0); $(navn).querySelector("h1").focus({ preventScroll: true });
+  if (navn === "hjem") { visUtbetalt(mineSendte); mineSendte = []; }
+}
+// Siden man kommer fra, byttes ut. Tilbakeknappen går da ikke til et skjema som alt er lagret eller slettet.
+const gaTil = (h, melding = "", angre = null) => { nesteMelding = melding; nesteAngre = angre; if ((location.hash || "#/") === h) vis(); else location.replace(h); };
+/* Spørsmål i appens eget vindu. Gir "ja", "nei" eller null når man lukker uten å velge. */
+let svarPaa = null;
+function spor(tittel, tekst, ja, nei, farlig) {
+  if (svarPaa) svarPaa(null);
+  return new Promise(ok => {
+    const d = $("sporsmal"), knapp = (t, svar, klasse) => el("button", { type: "button", className: "btn " + klasse, textContent: t, onclick: () => svarPaa(svar) });
+    svarPaa = svar => { svarPaa = null; d.close(); ok(svar); };
+    $("sporTittel").textContent = tittel; $("sporTekst").textContent = tekst;
+    $("sporKnapper").replaceChildren(...(farlig ? [knapp(nei, "nei", "hoved"), knapp(ja, "ja", "fare")] : [knapp(ja, "ja", "hoved"), ...(nei ? [knapp(nei, "nei", "")] : [])]));
+    d.showModal();
+  });
+}
+$("sporsmal").addEventListener("cancel", e => { e.preventDefault(); svarPaa(null); });
+addEventListener("beforeunload", e => { if (endret) e.preventDefault(); });
+
+/* ===== Mine turer ===== */
+function turRad(t, apnes) {
+  const b = B.beregnTur(t), k = t.kvitteringer.length;
+  const datoer = B.visDato(t.avreise) + (t.hjemkomst !== t.avreise ? "–" + B.visDato(t.hjemkomst) : "");
+  const under = B.erTapt(t) ? [datoer, "Tapt arbeidsfortjeneste", B.visTimer(t.timer)] : B.erUtlegg(t) ? [datoer, t.formal] : [datoer, t.fra + " – " + t.til, B.visKm(b.km10)]; if (k) under.push(antall(k, "kvittering", "kvitteringer")); if (b.forening) under.push(B.betaltMed(t) + ", utbetales ikke"); if (t.kort === "annet" || t.annenKonto) under.push("Utbetales til " + t.kortEier); if (t.slettet) under.push("Slettet " + B.visDato(t.slettet));
+  const inn = [el("div", { className: "mid" }, el("strong", { textContent: t.arrangement }), el("small", { textContent: under.join(" · ") })), el("span", { className: "belop", textContent: B.visKr(b.sum || b.forening) })];
+  return el("li", {}, apnes ? el("button", { type: "button", className: "rad", onclick: () => visKladd(t) }, ...inn) : el("div", { className: "rad" }, ...inn));
+}
+const hentTurer = async () => (await Lager.turer()).sort((a, b) => b.avreise.localeCompare(a.avreise));
+const innhold = l => { const k = l.turer.filter(B.erTapt).length, u = l.turer.filter(B.erUtlegg).length - k, t = l.turer.length - u - k; return [t && antall(t, "tur", "turer"), u && antall(u, "kvittering", "kvitteringer"), k && "tapt arbeidsfortjeneste", l.tillegg && l.tillegg.length + " lagt til senere"].filter(Boolean).join(", "); };
+const merke = l => el("span", { className: "merke" + (l.utbetalt || !l.sum.sum ? " ok" : ""), textContent: B.status(l) + (l.utbetalt ? " " + B.visDato(l.utbetalt) : "") });
+const seKnapp = l => el("button", { type: "button", className: "btn", textContent: "Se hva som er sendt", onclick: () => visSendt(l) });
+/* Stort vindu oppå appen. Tilbake-knappen på telefonen lukker vinduet, ikke appen. */
+/* Det som er sendt, vises som vanlig tekst fra listen. Kvitteringsbildene hentes ut av PDF-en, så de ikke må lagres to ganger.
+   Vises i vinduet, eller ved siden av tabellen når kassereren sitter på PC. */
+const sendtTittel = l => B.bilagene(l) ? "Bilag " + B.bilagene(l) : "Sendt " + B.visInnsendt(l);
+function visSendt(l) {
+  let pdf, bilder; const aapnede = [], aapne = (b, aapent) => { const v = vedleggene(b, aapent); aapnede.push(v); return v; }, hentPdf = () => pdf ||= Lager.hentPdf(l), kr = B.visKr, boks = $("kasserer").hidden || !bred.matches ? null : $("detalj");
+  const deler = [rader([["Sendt av", l.person.navn], ["Sendt", B.visInnsendt(l)], ["Status", B.status(l) + (l.utbetalt ? " " + B.visDato(l.utbetalt) : "")], ["Sum", kr(l.sum.sum)], ["Skal ikke utbetales", l.sum.forening && kr(l.sum.forening)]])];
+  const pdfKnapper = () => [el("button", { type: "button", className: "btn", textContent: "Åpne PDF", onclick: () => bred.matches ? iNettleser(hentPdf()) : visStort(sendtTittel(l), [{ type: "application/pdf", hent: hentPdf }]) }),
+    el("button", { type: "button", className: "btn", textContent: "Last ned PDF", onclick: async e => { const k = e.currentTarget; k.disabled = true; try { lastNed(new Blob([await hentPdf()], { type: "application/pdf" }), l.filnavn || "Reiseregning.pdf"); } catch (f) { await spor("PDF-en ble ikke lastet ned", f.message, "OK"); } finally { k.disabled = false; } } })], ensak = B.saker(l.turer).length === 1;
+  if (!ensak) deler.push(el("div", { className: "handlinger" }, ...pdfKnapper())); // flere bilag: PDF-knappene øverst
+  let nr = 0; // lister uten bilagsnummer har vedlegg 1, 2, 3 …
+  B.saker(l.turer).forEach((t, i) => {
+    const bilag = B.bilag(l, i), n = t.kvitteringer.length; deler.push(el("h3", { textContent: (bilag ? B.medDato(bilag, t.avreise) + " · " : i + 1 + ". ") + B.slag(t) }), opplysninger(t, true));
+    for (const r of (l.rettelser || []).filter(r => r.sak === t.id)) deler.push(el("p", { className: "rettet", textContent: `Beløpet er rettet fra ${B.visKr(B.ore(r.fra))} til ${B.visKr(B.ore(r.til))} av ${r.av} ${B.visDato(r.dato)}. Grunn: ${r.grunn}` }));
+    const ikke = B.avvist(l, t); if (ikke) deler.push(el("p", { className: "rettet ikke", textContent: `Ikke godkjent av ${ikke.av} ${B.visDato(ikke.dato)}. Skal ikke utbetales. Grunn: ${ikke.grunn}` }));
+    // Knappene står over kvitteringsbildet, to i bredden, så kassereren slipper å bla forbi bildet.
+    const kass = !$("kasserer").hidden && erKasserer(), forst = [t.nr && l.eier === M365.id() && tilleggKnapp(l, t), kass && kontrollFelt(l, t)].filter(Boolean);
+    if (forst.length) deler.push(el("div", { className: "handlinger" }, ...forst));
+    const rad = [kass && B.erUtlegg(t) && !l.utbetalt && !ikke && rettFelt(l, t), kass && !l.utbetalt && avvisFelt(l, t), ...(ensak ? pdfKnapper() : [])].filter(Boolean); // Rett beløpet, Åpne PDF, Last ned PDF
+    if (rad.length) deler.push(el("div", { className: "handlinger" }, ...rad));
+    t.kvitteringer.forEach((k, j) => {
+      const merke = t.nr ? `${t.nr}/${j + 1}` : bilag ? bilag + (n > 1 ? String.fromCharCode(97 + j) : "") : String(++nr); if (n > 1) deler.push(el("p", { textContent: `${B.erTapt(t) ? "Kvittering fra arbeidsgiver" : "Kvittering"} ${j + 1} av ${n}` }));
+      deler.push({ navn: k.navn, sider: async aapent => (await (bilder ||= aapne(hentPdf(), aapent))).get(merke, k.type) });
+    });
+    for (const x of (l.tillegg || []).filter(x => x.sak === t.id)) deler.push(el("h3", { textContent: `${x.nr} · lagt til ${B.visDato(x.dato)}` }),
+      { navn: x.navn, sider: async aapent => (await aapne(Lager.hentPdf(x), aapent)).get(x.nr, x.type) });
+  });
+  const ferdig = boks ? fyll(boks, [el("h2", { textContent: sendtTittel(l) }), ...deler]) : visStort(sendtTittel(l), deler); if (boks) boks.scrollTop = 0;
+  ferdig.then(async () => { for (const b of aapnede) (await b.catch(() => null))?.lukk(); });
+}
+function lastNed(blob, navn) { if (/pdf/.test(blob.type) || /\.pdf$/i.test(navn)) { blob = new Blob([blob], { type: "application/pdf" }); navn = String(navn).replace(/["*:<>?/\\|]/g, "-").replace(/(\.pdf)?$/i, ".pdf"); } const u = URL.createObjectURL(blob); el("a", { href: u, download: navn }).click(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
+// PC: nettleserens egen PDF-leser i ny fane. Fanen må åpnes i selve klikket, ellers stopper nettleseren den.
+async function iNettleser(pdf) {
+  const fane = open("", "_blank"); if (!fane) return spor("PDF-en ble ikke åpnet", "Nettleseren stoppet den nye fanen. Bruk «Last ned PDF».", "OK");
+  try { const u = URL.createObjectURL(new Blob([await pdf], { type: "application/pdf" })); fane.location.replace(u); setTimeout(() => URL.revokeObjectURL(u), 600000); } catch (e) { fane.close(); await spor("PDF-en ble ikke åpnet", e.message, "OK"); }
+}
+/* Kassererens hake. Ett trykk setter den på; for å ta den bort må man svare på et spørsmål. */
+function kontrollFelt(l, t) {
+  const boks = el("div", { className: "kontroll" }), k = (l.kontroll || {})[t.id];
+  const lagre = async paa => {
+    for (const b of boks.querySelectorAll("button")) b.disabled = true;
+    try { l = await Lager.settKontroll(l.id, t.id, paa, idag(), M365.epost()) || (await Lager.lister()).find(x => x.id === l.id); boks.replaceWith(kontrollFelt(l, t)); Lager.lagOversikt().catch(() => {}); }
+    catch (e) { for (const b of boks.querySelectorAll("button")) b.disabled = false; await spor("Haken ble ikke lagret", e.message, "OK"); }
+  };
+  if (!k) boks.append(el("button", { type: "button", className: "btn", textContent: "☐ Merk som kontrollert", onclick: () => lagre(true) }));
+  else boks.append(el("strong", { textContent: `✓ Kontrollert ${B.visDato(k.dato)}` }), el("small", { textContent: k.av }),
+    el("button", { type: "button", className: "lenke", textContent: "Fjern haken", onclick: async () => { if (await spor("Fjerne haken?", "Bilaget er merket som kontrollert. Det blir notert at haken er fjernet.", "Ja, fjern haken", "Nei, behold", true) === "ja") lagre(false); } }));
+  return boks;
+}
+/* Kassereren retter beløpet når det er lest feil av kvitteringen. Det gamle beløpet og grunnen blir stående, så revisor ser hva som er rettet. */
+function rettFelt(l, t) {
+  return el("button", { type: "button", className: "btn rett", textContent: "Rett beløpet", onclick: async () => {
+    const belop = el("input", { inputMode: "decimal", ariaLabel: "Riktig beløp i kroner", placeholder: "Riktig beløp i kroner" }), grunn = el("input", { ariaLabel: "Grunnen til rettelsen", placeholder: "Grunn, for eksempel: lest feil på kvitteringen" });
+    const svar = spor("Rette beløpet?", `Nå står det ${B.visKr(B.ore(t.belop))}. Det gamle beløpet og grunnen blir stående, så revisor ser hva som er rettet.\n`, "Lagre rettelsen", "Avbryt"); $("sporTekst").append(belop, grunn);
+    if (await svar !== "ja") return;
+    if (!B.ore(belop.value) || !grunn.value.trim()) return spor("Rettelsen ble ikke lagret", "Skriv både riktig beløp og grunnen.", "OK");
+    if (B.ore(belop.value) === B.ore(t.belop)) return spor("Ingenting å rette", "Beløpet er det samme som før.", "OK");
+    try {
+      const ny = await Lager.rettBelop(l.id, t.id, belop.value.trim(), grunn.value.trim(), idag(), M365.epost(), B.beregnListe);
+      if (ny) await nyePdfer(ny, l, t.id).catch(f => spor("PDF-en ble ikke oppdatert", "Beløpet er rettet i appen og i Excel, men PDF-en viser fortsatt det gamle beløpet. " + f.message, "OK"));
+      Lager.lagOversikt().catch(() => {}); await kasserer(); if (ny) visSendt(ny);
+    } catch (e) { await spor("Rettelsen ble ikke lagret", e.message, "OK"); }
+  } });
+}
+/* Kassereren merker en tur eller kvittering som ikke godkjent, med grunn. Den står igjen med bilagsnummer, men skal ikke betales. Kan angres. */
+function avvisFelt(l, t) {
+  const ikke = B.avvist(l, t), hva = B.erUtlegg(t) ? "kvitteringen" : "turen";
+  return el("button", { type: "button", className: "btn " + (ikke ? "" : "ikke"), textContent: ikke ? "Godkjenn likevel" : "Ikke godkjent", onclick: async () => {
+    let grunn = null;
+    if (ikke) { if (await spor("Godkjenne likevel?", `${B.visKr(B.beregnTur(t).sum)} kommer tilbake under «Til utbetaling».`, "Ja, godkjenn", "Nei, avbryt") !== "ja") return; }
+    else {
+      const felt = el("input", { ariaLabel: "Grunnen", placeholder: "Grunn, for eksempel: ikke foreningens utgift" }), svar = spor(`Er ${hva} ikke godkjent?`, `Den skal da ikke betales. Bilagsnummeret blir stående, og den som sendte inn, ser grunnen.\n`, "Ikke godkjent", "Avbryt", true); $("sporTekst").append(felt);
+      if (await svar !== "ja") return; grunn = felt.value.trim(); if (!grunn) return spor("Det ble ikke lagret", "Skriv grunnen.", "OK");
+    }
+    try {
+      const ny = await Lager.avvis(l.id, t.id, grunn, idag(), M365.epost(), B.beregnListe);
+      if (ny) await nyePdfer(ny, l, t.id).catch(f => spor("PDF-en ble ikke oppdatert", "Det er lagret i appen og i Excel, men PDF-en er ikke endret. " + f.message, "OK"));
+      Lager.lagOversikt().catch(() => {}); await kasserer(); if (ny) visSendt(ny);
+    } catch (e) { await spor("Det ble ikke lagret", e.message, "OK"); }
+  } });
+}
+/* Etter en rettelse lages PDF-ene på nytt med riktig beløp, og rettelsen står under «Fylles ut av kasserer».
+   Sidene med kvitteringene kopieres fra den gamle PDF-en. Den gamle utgaven ligger i versjonsloggen i SharePoint. */
+async function nyePdfer(ny, gammel, sak) {
+  const logo = await bytes(await (await fetch(OPPSETT.logo.fil)).blob()), D = PDFLib.PDFDocument;
+  const data = l => ({ org: OPPSETT.lag, test: l.test, person: l.person, mottaker: l.mottaker, turer: l.turer, logo, dato: l.innsendt, klokken: l.klokken, rettelser: l.rettelser, avvist: l.avvist });
+  const lagNy = async (ref, id) => {
+    const finn = l => id && l.turer.find(t => t.id === id), gml = await D.load(await (await Lager.hentPdf({ pdf: ref })).arrayBuffer());
+    const forside = (await D.load(await ReisePdf.lag(data(gammel), finn(gammel)))).getPageCount(), doc = await D.load(await ReisePdf.lag(data(ny), finn(ny)));
+    for (const p of await doc.copyPages(gml, gml.getPageIndices().slice(forside))) doc.addPage(p);
+    await Lager.byttPdf(ref.id, new Blob([await doc.save()], { type: "application/pdf" }));
+  };
+  await lagNy(ny.pdf);
+  const t = ny.turer.find(t => t.id === sak); if (t.pdf) await lagNy(t.pdf, t.id);
+}
+/* Telefonen spør selv om det skal være kamera, bilder eller fil. */
+function tilleggKnapp(l, t) {
+  const bilag = t.nr, tekst = el("span", { textContent: "Legg til nytt bilag" }), felt = el("input", { type: "file", accept: "image/*,application/pdf,.pdf", ariaLabel: "Legg til nytt bilag på " + bilag });
+  felt.onchange = async () => {
+    const [fil] = felt.files; felt.value = ""; if (!fil) return;
+    try {
+      tekst.textContent = "Henter …"; const k = await lesFil(fil), vises = k.type === "image/jpeg" ? el("img", { src: blobUrl(k.blob), alt: "Det nye bilaget" }) : el("strong", { textContent: k.navn });
+      const svar = spor(`Legge til dette på ${bilag}?`, "Det du har sendt inn, endres ikke. Beløpet blir det samme.\n", "Ja, legg til", "Nei, avbryt"); $("sporTekst").append(vises);
+      if (await svar !== "ja") return;
+      tekst.textContent = "Legger til …"; felt.disabled = true; const { dato, klokken } = B.naa();
+      const ny = await Lager.leggTilBilag(l.id, t.id, bilag, async nr => ({ info: { navn: k.navn, type: k.type, dato, klokken }, filnavn: B.bilagsfil(t, nr),
+        pdf: new Blob([await ReisePdf.lagTillegg({ nr, dato, kvittering: { type: k.type, bytes: await bytes(k.blob) } })], { type: "application/pdf" }) }));
+      await Lager.lagOversikt().catch(() => {}); // lages uansett på nytt neste gang
+      if (!$("hjem").hidden) hjem().catch(() => {}); if (tekst.isConnected) visSendt(ny);
+      await spor("Bilaget er lagt til", `Det har fått nummer ${ny.tillegg.at(-1).nr}.`, "OK");
+    } catch (e) { await spor("Bilaget ble ikke lagt til", e.message, "OK"); }
+    finally { tekst.textContent = "Legg til nytt bilag"; felt.disabled = false; }
+  };
+  return el("label", { className: "btn pick" }, tekst, felt);
+}
+/* Ren visning av noe som ikke er sendt inn. Bare «Endre» åpner skjemaet. */
+function visKladd(t) {
+  const filer = t.kvitteringer.map(k => ({ navn: k.navn, type: k.type, hent: async () => (await Lager.medFiler({ kvitteringer: [k] })).kvitteringer[0].blob }));
+  const utlegg = B.erUtlegg(t), liste = opplysninger(t);
+  // Skjemaet tar plassen til vinduet i historikken, så tilbake derfra går til forsiden.
+  visStort(t.arrangement, utlegg ? [...filer, liste] : [liste, ...filer], t.slettet
+    ? { tekst: "Hent tilbake", gjor: () => { history.back(); hentFram(t.id); } }
+    : { tekst: "Endre", gjor: () => { lukkVindu(); location.replace((utlegg ? "#/utlegg/" : "#/tur/") + t.id); } });
+}
+const rader = r => el("dl", {}, ...r.filter(x => x[1]).map(([n, v]) => el("div", {}, el("dt", { textContent: n }), el("dd", { textContent: v }))));
+function opplysninger(t, sendt) { // sendt: leses også av kassereren, derfor ikke «du» og «mitt»
+  const b = B.beregnTur(t), kr = B.visKr; return rader(B.erTapt(t)
+    ? [["Beløp", kr(b.sum)], ["Gjelder", "Tapt arbeidsfortjeneste"], ["Timer", B.visTimer(t.timer) + " x " + kr(B.ore(t.timelonn))], ["Dato", B.visDato(t.avreise)], ["Hva", t.arrangement], ["Formål", t.formal]]
+    : B.erUtlegg(t)
+    ? [["Beløp", kr(b.sum || b.forening)], ["Dato", B.visDato(t.avreise)], ["Hva", t.arrangement], ["Formål", t.formal], ["Betalt med", B.betaltMed(t) + (B.utbetales(t) ? "" : ". Utbetales ikke.")], ["Utbetales til", t.kort === "annet" ? t.kortEier + ", konto " + B.visKonto(t.kortKonto) : ""]]
+    : [[sendt ? "Beløp" : "Du får utbetalt", kr(b.sum)], ["Dato", B.visDato(t.avreise) + (t.hjemkomst !== t.avreise ? " – " + B.visDato(t.hjemkomst) : "")], ["Arrangement", t.arrangement], ["Formål", t.formal],
+      ["Utbetales til", t.annenKonto ? t.kortEier + ", konto " + B.visKonto(t.kortKonto) : ""],
+      ["Rute", [t.fra, t.til, t.turRetur && t.fra].filter(Boolean).join(" – ")], ["Omkjøring", t.omkjoring], ["Kilometer", B.visKm(b.km10)],
+      ["Passasjerer", t.passasjerer.map(p => p.navn + (p.km ? " (" + B.visKm(B.km(p.km)) + ")" : " (hele turen)")).join(", ")],
+      ["Kjøring", kr(b.kjoring)], ["Tillegg for passasjerer", b.passasjer && kr(b.passasjer)], ...b.poster.map(([n, v]) => [n, kr(v)])]);
+}
+/* deler: ferdige elementer, eller filer { type, hent, navn } / { navn, sider } som hentes og tegnes etter tur. valg: knappen øverst, { tekst, gjor }. */
+function visStort(tittel, deler, valg) {
+  $("sendtTittel").textContent = tittel; $("storHint").hidden = deler.every(d => d instanceof Node);
+  $("endreSendt").hidden = !valg; if (valg) { $("endreSendt").textContent = valg.tekst; $("endreSendt").onclick = valg.gjor; }
+  const ferdig = fyll($("sider"), deler);
+  if (!$("sendtVindu").open) { history.pushState({ vindu: 1 }, ""); $("sendtVindu").showModal(); laasZoom(true); } $("sider").scrollTop = 0; return ferdig;
+}
+const tom = boks => { boks.visning = (boks.visning || 0) + 1; boks.style.removeProperty("--zoom"); boks.replaceChildren(); return boks.visning; };
+async function fyll(boks, deler) {
+  const nr = tom(boks), aapent = () => nr === boks.visning, plasser = deler.map(d => d instanceof Node ? d : el("p", { textContent: "Henter …" })); boks.append(...plasser);
+  for (const [i, d] of deler.entries()) {
+    if (d instanceof Node) continue;
+    const legg = n => { if (aapent()) plasser[i].before(n); };
+    try {
+      if (d.sider) for (const c of await d.sider(aapent)) { c.setAttribute("aria-label", d.navn); legg(c); }
+      else await tegn(await d.hent(), d, legg, aapent);
+    } catch (e) { legg(el("p", { textContent: "Dette kunne ikke vises nå. Prøv igjen litt senere." })); }
+    if (!aapent()) return;
+    plasser[i].remove();
+  }
+}
+async function aapnePdf(blob) {
+  const pdfjs = await import("./pdfjs.min.js"); pdfjs.GlobalWorkerOptions.workerSrc = "assets/pdfjs.worker.min.js";
+  return { pdfjs, doc: await pdfjs.getDocument({ data: await blob.arrayBuffer(), isEvalSupported: false }).promise };
+}
+const lerret = (width, height) => { const c = el("canvas", { width, height }); c.setAttribute("role", "img"); return c; };
+async function tegnSide(side) {
+  const vp = side.getViewport({ scale: 2200 / side.getViewport({ scale: 1 }).width }), c = lerret(vp.width, vp.height);
+  await side.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise; return c;
+}
+async function tegn(blob, { type, navn }, legg, aapent) {
+  if (type !== "application/pdf") {
+    const bilde = el("img", { src: blobUrl(blob), alt: navn }); await bilde.decode(); return legg(bilde);
+  }
+  const { doc } = await aapnePdf(blob);
+  for (let i = 1; i <= doc.numPages && aapent(); i++) { const c = await tegnSide(await doc.getPage(i)); c.setAttribute("aria-label", `Side ${i} av ${doc.numPages}`); legg(c); }
+  doc.destroy();
+}
+/* Finner sidene til en kvittering på tekstene som leggVed() i pdf.js skriver: «Bilag 0001-HD-2026» og «… kvittering 1 av 2» eller «lagt til …».
+   De to siste mønstrene er fra testen 13.12.2026. Et bilde hentes ut uten den hvite A4-kanten, så det fyller bredden. En PDF vises som hele sider. */
+async function vedleggene(blob, aapent) {
+  const { pdfjs, doc } = await aapnePdf(await blob), ut = new Map();
+  for (let i = 1; i <= doc.numPages && aapent(); i++) {
+    const side = await doc.getPage(i), tekst = (await side.getTextContent()).items.map(t => t.str), finn = m => tekst.map(t => m.exec(t)).findLast(Boolean);
+    const nr = finn(/^Bilag (P?\d{4,}-(?:[A-ZÆØÅ]+-)?\d{4}(?:-T\d+)?)$/), kv = finn(/ · kvittering (\d+) av \d+$/), gammel = finn(/^(?:Vedlegg (\d+) – (?:tur|utlegg) \d+|Bilag (P\d{4}-\d{3}-\d+[a-z]*(?:-T\d+)?)(?: · .+)?)$/);
+    const merke = nr && kv ? nr[1] + "/" + kv[1] : nr && finn(/^lagt til /) ? nr[1] : !nr && gammel ? gammel[1] || gammel[2] : ""; if (!merke) continue;
+    ut.set(merke, [...ut.get(merke) || [], { bilde: await sidensBilde(side, pdfjs.OPS.paintImageXObject), side }]);
+  }
+  const tegnet = new Map(), get = async (merke, type) => { const c = []; for (const s of ut.get(merke)) c.push((type !== "application/pdf" && s.bilde) || await tegnSide(s.side)); return c; };
+  return { get: (merke, type) => { if (!tegnet.has(merke)) tegnet.set(merke, get(merke, type)); return tegnet.get(merke); }, lukk: () => doc.destroy() };
+}
+async function sidensBilde(side, op) {
+  const { fnArray, argsArray } = await side.getOperatorList(), treff = argsArray.filter((a, i) => fnArray[i] === op); if (treff.length !== 1) return null;
+  const navn = treff[0][0], { bitmap } = await new Promise(ok => (navn.startsWith("g_") ? side.commonObjs : side.objs).get(navn, ok)) || {}; if (!bitmap) return null;
+  const c = lerret(bitmap.width, bitmap.height); c.getContext("2d").drawImage(bitmap, 0, 0); return c;
+}
+/* Forstørring av bilder og PDF-sider. To fingre, eller ett trykk, endrer bare bildene. Uten dette zoomer telefonen hele appen.
+   Punktet (x, y) på skjermen viser samme sted i bildet før og etter. Én finger flytter rundt med vanlig blaing. */
+const STORST = 6, zoomNaa = s => Number(s.style.getPropertyValue("--zoom")) || 1;
+function zoomTil(s, side, z, punkt, x = punkt.x, y = punkt.y) {
+  s.style.setProperty("--zoom", Math.min(STORST, Math.max(1, z))); const n = side.getBoundingClientRect();
+  s.scrollBy(n.left + punkt.fx * n.width - x, n.top + punkt.fy * n.height - y);
+}
+const punktI = (side, x, y) => { const f = side.getBoundingClientRect(); return { x, y, fx: (x - f.left) / f.width, fy: (y - f.top) / f.height }; };
+// Har man alt forstørret hele appen, må to fingre få gjøre den liten igjen.
+const appenErZoomet = () => !!window.visualViewport && visualViewport.scale > 1.01;
+window.visualViewport?.addEventListener("resize", () => document.documentElement.classList.toggle("zoomet", appenErZoomet()));
+for (const s of [$("sider"), $("detalj")]) {
+  let grep = null;
+  const midt = ([a, b]) => ({ x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2, avstand: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) });
+  s.onclick = e => {
+    const side = e.target.closest("canvas,img"); if (!side) return; const r = s.getBoundingClientRect();
+    zoomTil(s, side, zoomNaa(s) > 1 ? 1 : 2.5, punktI(side, e.clientX, e.clientY), r.left + r.width / 2, r.top + r.height / 2);
+  };
+  s.addEventListener("touchstart", e => {
+    if (e.touches.length !== 2 || appenErZoomet()) { grep = null; return; }
+    e.preventDefault(); const m = midt(e.touches), side = [e.touches[0].target, e.touches[1].target].map(t => t.closest?.("canvas,img")).find(Boolean);
+    grep = side ? { side, punkt: punktI(side, m.x, m.y), avstand: m.avstand, zoom: zoomNaa(s) } : null;
+  }, { passive: false });
+  s.addEventListener("touchmove", e => {
+    if (e.touches.length !== 2 || appenErZoomet()) return; if (e.cancelable) e.preventDefault();
+    if (grep) { const m = midt(e.touches); zoomTil(s, grep.side, grep.zoom * m.avstand / grep.avstand, grep.punkt, m.x, m.y); }
+  }, { passive: false });
+  for (const n of ["touchend", "touchcancel"]) s.addEventListener(n, () => grep = null);
+}
+$("sendtVindu").addEventListener("gesturestart", e => { if (!appenErZoomet()) e.preventDefault(); }); // iPhone
+$("lukkSendt").onclick = $("kryssSendt").onclick = () => history.back();
+$("sendtVindu").addEventListener("cancel", e => { e.preventDefault(); history.back(); });
+// Mens vinduet er åpent, er appen i normal størrelse. Er den forstørret fra før, setter telefonen den tilbake, så knappene alltid er synlige.
+const laasZoom = paa => { document.querySelector("meta[name=viewport]").content = "width=device-width, initial-scale=1" + (paa ? ", maximum-scale=1" : ""); };
+function lukkVindu() { laasZoom(false); $("sendtVindu").close(); tom($("sider")); }
+addEventListener("popstate", () => { if ($("sendtVindu").open) lukkVindu(); });
+const tomRad = t => [el("li", { textContent: t })];
+/* Beskjed én gang når kassereren har krysset av. Appen vet ikke om pengene er på konto, derfor «merket som betalt». */
+async function visUtbetalt(lister) {
+  const nye = lister.filter(l => l.utbetalt && !l.utbetaltSett); if (!nye.length || $("sporsmal").open || $("sendtVindu").open || $("hjem").hidden) return;
+  const en = l => `Merket som betalt av kassereren ${B.visDato(l.utbetalt)}.`;
+  await spor("Utbetalt: " + B.visKr(nye.reduce((s, l) => s + l.sum.sum, 0)), nye.length === 1 ? en(nye[0]) : nye.map(l => `${sendtTittel(l)}, ${B.visKr(l.sum.sum)}. ${en(l)}`).join("\n"), "OK");
+  await Lager.merkSett(nye.map(l => l.id)).catch(() => {}); // går det galt, vises den bare en gang til
+}
+let mineSendte = [];
+async function hjem() {
+  const turer = await hentTurer(), lister = (await Lager.lister()).filter(l => l.eier === M365.id()).reverse(), botte = await Lager.botte(idag()); mineSendte = lister;
+  $("botte").hidden = !botte.length; if (!botte.length) $("botte").open = false; $("botteTittel").textContent = `Søppelbøtte (${botte.length})`; $("botteliste").replaceChildren(...botte.map(t => turRad(t, true)));
+  $("turliste").replaceChildren(...(turer.length ? turer.map(t => turRad(t, true)) : tomRad("Ingenting ennå.")));
+  $("klar").hidden = !turer.length; $("hjemSum").textContent = B.visKr(B.beregnListe(turer).sum);
+  $("mittExcel").hidden = !lister.length;
+  $("sendtliste").replaceChildren(...(lister.length ? lister.map(l => el("li", { className: "rad" },
+    el("div", { className: "mid" }, el("strong", { textContent: sendtTittel(l) }), el("small", { textContent: (B.bilagene(l) ? "Sendt " + B.visInnsendt(l) + " · " : "") + innhold(l) }), merke(l), seKnapp(l)),
+    el("span", { className: "belop", textContent: B.visKr(l.sum.sum || l.sum.forening) }))) : tomRad("Ingenting er sendt inn ennå.")));
+}
+
+/* ===== En tur ===== */
+const felt = ["avreise", "hjemkomst", "arrangement", "formal", "fra", "til", "km", "omkjoring", "bom", "parkering", "mat", "overnatting", "annet1hva", "annet1", "annet2hva", "annet2"];
+let forslag = [];
+/* En lenke utenfra, for eksempel fra en kjørebok-app, kan fylle ut en ny kjøring:
+   #/tur/ny?ref=kjorebok-123&avreise=2026-12-10&hjemkomst=2026-12-10&fra=Fredrikstad&til=Sarpsborg&km=64&retur=1&arrangement=…&formal=…
+   ref blir turens id, så samme tur ikke kan komme med to ganger. Ingenting lagres før brukeren lagrer. */
+async function hentTur(id, side, lenke) {
+  const ref = lenke.get("ref");
+  if (id === "ny" && /^[\w-]{1,60}$/.test(ref || "")) {
+    if ((await Lager.lister()).some(l => l.turer.some(t => t.id === ref))) return tur = undefined;
+    if (tur = await Lager.tur(ref)) { forslag = []; return tur; }
+  }
+  if (side === "utlegg" || side === "tapt") return tur = id === "ny" ? { id: crypto.randomUUID(), type: "utlegg", ...(side === "tapt" ? { tapt: true } : {}), avreise: idag(), passasjerer: [], kvitteringer: [] } : await Lager.tur(id);
+  forslag = id === "ny" && !ref ? B.tidligere([...await Lager.turer(), ...(await Lager.lister()).filter(l => l.eier === M365.id()).flatMap(l => l.turer)], 8) : [];
+  tur = id === "ny" ? { id: /^[\w-]{1,60}$/.test(ref || "") ? ref : crypto.randomUUID(), avreise: idag(), hjemkomst: idag(), turRetur: true, passasjerer: [], kvitteringer: [] } : await Lager.tur(id);
+  return tur;
+}
+/* Knappene nederst i skjemaet sier hva som faktisk blir sendt. Ligger det mer lagret fra før, blir det med. */
+async function settKnapper(id, send, mer) {
+  const andre = (await Lager.turer()).filter(t => t.id !== tur.id);
+  $(send).textContent = andre.length ? "Send inn alt" : B.ord([tur]).knapp; $(mer).textContent = id === "ny" ? "Lagre og legg til mer" : "Lagre endringen";
+}
+async function visTur(id, lenke) {
+  await settKnapper(id, "turSend", "turMer");
+  for (const f of ["avreise", "hjemkomst", "arrangement", "formal", "fra", "til", "km"]) if (id === "ny" && lenke.get(f)) tur[f] = lenke.get(f).slice(0, $(f).maxLength > 0 ? $(f).maxLength : 20);
+  if (id === "ny" && lenke.get("retur")) tur.turRetur = lenke.get("retur") === "1";
+  $("turskjema").reset(); $("turTittel").textContent = id === "ny" ? "Ny kjøring" : "Endre kjøring"; $("slettTur").hidden = id === "ny";
+  for (const f of felt) $(f).value = tur[f] || "";
+  $("turRetur").checked = tur.turRetur; $("tAnnen").checked = tur.annenKonto === true; $("tEier").value = tur.kortEier || ""; $("tKonto").value = tur.kortKonto || ""; $("passasjerer").replaceChildren(); tur.passasjerer.forEach(passRad);
+  visFiler(); sjekkTur(); endret = !!lenke.get("ref");
+  $("forslag").hidden = !forslag.length; $("forslag").open = false;
+  $("forslagliste").replaceChildren(...forslag.map(f => el("li", {}, el("button", { type: "button", className: "rad", onclick() { brukForslag(f); } },
+    el("div", { className: "mid" }, el("strong", { textContent: f.arrangement }), el("small", { textContent: `${f.fra} – ${f.til}${f.turRetur ? " – " + f.fra : ""} · ${B.visKm(B.km(f.km))}` })), el("span", { className: "belop", textContent: "Velg" })))));
+}
+function brukForslag(f) {
+  for (const n of ["arrangement", "formal", "fra", "til", "km"]) $(n).value = f[n];
+  $("turRetur").checked = f.turRetur; $("forslag").hidden = true; endret = true; sjekkTur();
+  meld("Turen er fylt ut. Sjekk dato og kilometer før du lagrer."); $("avreise").focus({ preventScroll: true }); $("avreise").scrollIntoView({ block: "center" });
+}
+let passTeller = 0;
+function passRad(p = {}) {
+  const n = ++passTeller;
+  const rad = el("div", { className: "pass" },
+    el("div", { className: "field" }, el("label", { htmlFor: "pn" + n, textContent: "Navn *" }), el("input", { id: "pn" + n, className: "pnavn", required: true, maxLength: 80, autocomplete: "off", value: p.navn || "" })),
+    el("button", { type: "button", className: "ikon", textContent: "×", ariaLabel: "Fjern passasjer", onclick() { rad.remove(); endret = true; sjekkTur(); } }),
+    el("label", { className: "sjekk" }, el("input", { type: "checkbox", className: "phele", checked: !p.km, onchange(e) { if (!e.target.checked) rad.querySelector(".pkm").focus(); } }), "Var med hele turen"),
+    el("div", { className: "field pkmfelt", hidden: !p.km }, el("label", { htmlFor: "pk" + n, textContent: "Antall km passasjeren var med *" }), el("input", { id: "pk" + n, className: "pkm", inputMode: "decimal", autocomplete: "off", value: p.km || "" })),
+    el("p", { className: "hint ptillegg" }));
+  $("passasjerer").append(rad); return rad;
+}
+$("nyPass").onclick = () => { passRad().querySelector("input").focus(); endret = true; sjekkTur(); };
+function lesTur() {
+  const t = { ...tur, turRetur: $("turRetur").checked };
+  for (const f of felt) t[f] = $(f).value.trim();
+  t.passasjerer = [...document.querySelectorAll(".pass")].map(r => ({ navn: r.querySelector(".pnavn").value.trim(), km: r.querySelector(".phele").checked ? "" : r.querySelector(".pkm").value.trim() }));
+  if ($("tAnnen").checked) { t.annenKonto = true; t.kortEier = $("tEier").value.trim(); t.kortKonto = B.visKonto($("tKonto").value) || $("tKonto").value.trim(); } else { delete t.annenKonto; delete t.kortEier; delete t.kortKonto; }
+  return t;
+}
+const krav = (i, ok) => i.setCustomValidity(ok ? "" : "Sjekk feltet");
+function sjekkTur() {
+  const t = lesTur(), km = B.km(t.km); let mangler = false;
+  krav($("avreise"), B.sats(t.avreise) && t.avreise <= idag());
+  krav($("hjemkomst"), t.hjemkomst >= t.avreise && t.hjemkomst <= idag());
+  krav($("km"), km > 0); for (const f of ["bom", "parkering", "mat", "overnatting"]) krav($(f), B.valgfriOre(t[f]) !== null);
+  for (const f of ["annet1", "annet2"]) { const v = B.valgfriOre(t[f]); krav($(f), v !== null && (v || !t[f + "hva"])); krav($(f + "hva"), t[f + "hva"] || !v); }
+  for (const f of ["arrangement", "formal", "fra", "til"]) krav($(f), t[f]);
+  const annen = !!t.annenKonto; $("tAnnenFelt").hidden = !annen; $("tEier").required = $("tKonto").required = annen;
+  krav($("tEier"), !annen || t.kortEier); const kf = annen ? B.kontofeil($("tKonto").value) : ""; krav($("tKonto"), !kf); $("tKontoErr").textContent = kf || "Skriv kontonummeret.";
+  document.querySelectorAll(".pass").forEach((r, i) => {
+    // Lagret format: tom km betyr hele turen. Er krysset tatt bort, må km derfor fylles ut.
+    const p = t.passasjerer[i], hele = r.querySelector(".phele").checked, k = hele ? km : B.km(p.km), ok = k > 0 && (!km || k <= km), s = B.sats(t.avreise);
+    r.querySelector(".pkmfelt").hidden = hele; if (!hele && !ok) mangler = true;
+    krav(r.querySelector(".pnavn"), p.navn); krav(r.querySelector(".pkm"), hele || ok);
+    r.querySelector(".ptillegg").textContent = ok && s ? "Tillegg: " + B.visKr(k * s.passasjer / 10) : "";
+  });
+  if (mangler) $("turSum").textContent = "–"; else try { $("turSum").textContent = B.visKr(B.beregnTur(t).sum); } catch { $("turSum").textContent = "–"; }
+}
+$("turskjema").addEventListener("input", e => {
+  endret = true;
+  if (e.target.id === "avreise" && $("hjemkomst").value < $("avreise").value) $("hjemkomst").value = $("avreise").value;
+  sjekkTur();
+});
+/* ===== Lagre og slette ===== maal: "#/send" for å sende inn, "#/" for å legge til mer */
+async function lagre(maal) {
+  const utlegg = B.erUtlegg(tur); utlegg ? sjekkUtlegg() : sjekkTur();
+  if (!gyldig($(utlegg ? "utleggskjema" : "turskjema"))) return;
+  if (utlegg && !lesUtlegg().kort) { $("kortErr").classList.add("vis"); document.querySelector(".kortvalg").scrollIntoView({ block: "center" }); return meld("Velg hvordan det ble betalt.", true); }
+  if (utlegg && !tur.kvitteringer.length) { document.querySelector("#utleggskjema .picks").scrollIntoView({ block: "center" }); return meld(tur.tapt ? "Du må legge ved kvittering fra arbeidsgiver på tapt lønn. Ta bilde av den eller last den opp først." : "Ta bilde av kvitteringen eller last den opp først.", true); }
+  const knapper = ["turSend", "turMer", "uSend", "uMer"].map($); knapper.forEach(k => k.disabled = true); meld("Lagrer …");
+  try { await Lager.lagreTur(utlegg ? lesUtlegg() : lesTur()); endret = false; gaTil(maal, maal === "#/send" ? "Lagret." : (tur.tapt ? "Kravet" : utlegg ? "Kvitteringen" : "Kjøringen") + " er lagret. Husk å sende inn."); }
+  catch (f) { meld((tur.tapt ? "Kravet" : utlegg ? "Kvitteringen" : "Kjøringen") + " ble ikke lagret: " + f.message, true); } finally { knapper.forEach(k => k.disabled = false); }
+}
+for (const [skjema, mer] of [["turskjema", "turMer"], ["utleggskjema", "uMer"]]) {
+  $(skjema).addEventListener("submit", e => { e.preventDefault(); lagre("#/send"); }); $(mer).onclick = () => lagre("#/");
+}
+async function hentFram(id) { try { await Lager.hentTilbake(id); gaTil("#/", "Den er hentet tilbake."); } catch (e) { meld("Ble ikke hentet tilbake: " + e.message, true); } }
+$("slettTur").onclick = $("slettUtlegg").onclick = async () => {
+  const id = tur.id, t = (await Lager.turer()).find(x => x.id === id); if (!t) return gaTil("#/", "Den finnes ikke lenger.");
+  const b = B.beregnTur(t);
+  if (await spor(`Slette ${t.arrangement}, ${B.visKr(b.sum || b.forening)}?`, "Du finner den i søppelbøtten i 30 dager.", "Ja, slett", "Nei, behold den", true) !== "ja") return;
+  try { await Lager.kast(id, idag()); endret = false; gaTil("#/", "Den ligger i søppelbøtten.", () => hentFram(id)); } catch (e) { meld("Ble ikke slettet: " + e.message, true); }
+};
+
+/* ===== Kvittering uten kjøring ===== */
+const U = { uDato: "avreise", uHva: "arrangement", uFormal: "formal" }, uFelt = () => tur.tapt ? { ...U, uTimer: "timer", uTimelonn: "timelonn" } : { ...U, uBelop: "belop" };
+/* Samme skjema brukes til tapt arbeidsfortjeneste, med andre ord og timer i stedet for beløp. */
+const TAPT = { uIntro: "Når du har tapt lønn fordi du var på oppdrag. Du må ha en kvittering fra arbeidsgiveren din som viser hva du er trukket i lønn.", uLegend: "Kvittering fra arbeidsgiver *", uDatoNavn: "Dato *", uDatoHint: "Dagen du tapte lønn. Gjelder det flere dager, lager du ett krav for hver dag.", uHvaNavn: "Hva var du på? *", uHvaErr: "Skriv hva du var på.", uHvaHint: "For eksempel «Styremøte».", uFormHint: "Skriv også prosjektnummer hvis du har et.", uFormErr: "Skriv hvorfor." }, KVITT = Object.fromEntries(Object.keys(TAPT).map(id => [id, $(id).textContent]));
+const lesUtlegg = () => { const t = { ...tur }; for (const [f, n] of Object.entries(uFelt())) t[n] = $(f).value.trim(); t.hjemkomst = t.avreise; t.kort = t.tapt ? "eget" : $("utleggskjema").elements.kort.value;
+  if (t.kort === "annet") { t.kortEier = $("uEier").value.trim(); t.kortKonto = B.visKonto($("uKonto").value) || $("uKonto").value.trim(); } else { delete t.kortEier; delete t.kortKonto; } return t; };
+function sjekkUtlegg() {
+  const t = lesUtlegg(); krav($("uDato"), B.sats(t.avreise) && t.avreise <= idag()); if (t.tapt) { krav($("uTimer"), B.timer(t.timer)); krav($("uTimelonn"), B.ore(t.timelonn) > 0); try { $("uTaptSum").textContent = B.visKr(B.beregnTur(t).sum); } catch { $("uTaptSum").textContent = "–"; } } else krav($("uBelop"), B.ore(t.belop) > 0); krav($("uHva"), t.arrangement); krav($("uFormal"), t.formal);
+  const annet = t.kort === "annet"; $("annetKort").hidden = !annet; $("uEier").required = $("uKonto").required = annet;
+  krav($("uEier"), !annet || t.kortEier); const kf = annet ? B.kontofeil($("uKonto").value) : ""; krav($("uKonto"), !kf); $("uKontoErr").textContent = kf || "Skriv kontonummeret.";
+}
+async function visUtlegg(id) {
+  await settKnapper(id, "uSend", "uMer");
+  const tapt = !!tur.tapt; $("utleggskjema").reset(); $("utleggTittel").textContent = tapt ? "Tapt arbeidsfortjeneste" : id === "ny" ? "Ny kvittering (utlegg)" : "Endre kvittering"; $("slettUtlegg").hidden = id === "ny"; $("slettUtlegg").textContent = tapt ? "Slett kravet" : "Slett kvitteringen";
+  for (const n in TAPT) $(n).textContent = (tapt ? TAPT : KVITT)[n];
+  $("uTaptFelt").hidden = !tapt; $("uBelopFelt").hidden = $("uKortvalg").hidden = tapt; $("uTimer").disabled = $("uTimelonn").disabled = !tapt; $("uBelop").disabled = tapt; // skjulte felt skal ikke stoppe lagringen
+  for (const [f, n] of Object.entries(uFelt())) $(f).value = tur[n] || "";
+  $("utleggskjema").elements.kort.value = tur.kort || ""; $("kortErr").classList.remove("vis"); $("uEier").value = tur.kortEier || ""; $("uKonto").value = tur.kortKonto || "";
+  visFiler(); sjekkUtlegg(); endret = false;
+}
+$("utleggskjema").addEventListener("input", () => { endret = true; sjekkUtlegg(); if (lesUtlegg().kort) $("kortErr").classList.remove("vis"); });
+
+/* Feil vises først etter at feltet er brukt. aria-merkingen følger det som synes. */
+function gyldig(skjema) {
+  if (skjema.checkValidity()) return true;
+  skjema.reportValidity();
+  const f = skjema.querySelector("input:invalid"); f.focus(); f.scrollIntoView({ block: "center" });
+  meld("Noe mangler. Se feltene som er røde.", true); return false;
+}
+const aria = i => {
+  if (!i.matches || !i.matches("input:not([type=file],[type=checkbox])")) return;
+  const feil = i.matches(":user-invalid"), id = i.dataset.err; i.setAttribute("aria-invalid", feil);
+  if (!id) return;
+  const ids = (i.getAttribute("aria-describedby") || "").split(" ").filter(x => x && x !== id); if (feil) ids.push(id);
+  if (ids.length) i.setAttribute("aria-describedby", ids.join(" ")); else i.removeAttribute("aria-describedby");
+};
+for (const h of ["blur", "input", "change", "invalid"]) document.addEventListener(h, e => aria(e.target), true);
+document.addEventListener("invalid", e => e.preventDefault(), true); // nettleserens boble dekker vår egen feiltekst
+document.querySelectorAll("input").forEach(aria);
+
+/* ===== Kvitteringer ===== */
+async function tilJpeg(fil) {
+  let b; try { b = await createImageBitmap(fil, { imageOrientation: "from-image" }); } catch { throw new Error("Kunne ikke lese «" + fil.name + "». Bruk et vanlig bilde eller en PDF."); }
+  const k = Math.min(1, 2600 / Math.max(b.width, b.height)), c = el("canvas", { width: Math.round(b.width * k), height: Math.round(b.height * k) }), x = c.getContext("2d");
+  x.imageSmoothingQuality = "high"; x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(b, 0, 0, c.width, c.height);
+  return new Promise(ok => c.toBlob(ok, "image/jpeg", 0.85));
+}
+async function lesFil(f) {
+  const pdf = f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+  if (pdf) await PDFLib.PDFDocument.load(await f.arrayBuffer()).catch(() => { throw new Error("Kunne ikke lese «" + f.name + "». Er den låst med passord?"); });
+  return { navn: f.name, type: pdf ? "application/pdf" : "image/jpeg", blob: pdf ? f : await tilJpeg(f) };
+}
+async function leggTil(filer) {
+  const denne = tur; let feil = "";
+  for (const f of filer) {
+    try { denne.kvitteringer.push(await lesFil(f)); endret = true; } catch (e) { feil = e.message; }
+  }
+  meld(feil, true); visFiler();
+}
+for (const id of ["kamera", "bilder", "opplast", "uKamera", "uBilder", "uOpplast"]) $(id).onchange = e => { const f = [...e.target.files]; e.target.value = ""; leggTil(f); };
+function visFiler() {
+  $(B.erUtlegg(tur) ? "uFiler" : "filer").replaceChildren(...tur.kvitteringer.map((k, i) => el("li", {},
+    el("button", { type: "button", className: "vis", ariaLabel: "Se kvittering stort: " + k.navn, onclick: () => visStort(k.navn, [{ ...k, hent: () => k.blob }]) },
+      k.type === "image/jpeg" ? el("img", { src: blobUrl(k.blob), alt: "" }) : el("span", { className: "pdf", textContent: "PDF" }),
+      el("span", { className: "navn" }, el("strong", { textContent: "Se stort" }), el("small", { textContent: k.navn }))),
+    el("button", { type: "button", className: "ikon", textContent: "×", ariaLabel: "Fjern " + k.navn, onclick() {
+      const denne = tur; denne.kvitteringer.splice(i, 1); endret = true; visFiler();
+      meld("Kvitteringen er fjernet.", false, () => { if (tur !== denne) return; denne.kvitteringer.splice(i, 0, k); visFiler(); meld(""); });
+    } }))));
+}
+
+/* ===== Om meg ===== */
+// Feltene heter megA osv. i siden. Heter de «adresse», legger telefonen egne, bittesmå forslag over tastaturet.
+const megFelt = { navn: "megA", adresse: "megB", postnr: "megP", sted: "megC", telefon: "megD" };
+function sjekkMeg() {
+  for (const f in megFelt) krav($(megFelt[f]), $(megFelt[f]).value.trim()); krav($("megP"), /^\d{4}$/.test($("megP").value.trim())); krav($("megC"), B.poststed("1601 " + $("megC").value)); krav($("megD"), B.telefon($("megD").value));
+  const feil = B.kontofeil($("konto").value); krav($("konto"), !feil); $("kontoErr").textContent = feil;
+}
+$("konto").addEventListener("change", e => { e.target.value = B.visKonto(e.target.value) || e.target.value; sjekkMeg(); });
+$("tKonto").addEventListener("change", e => { e.target.value = B.visKonto(e.target.value) || e.target.value; sjekkTur(); });
+$("uKonto").addEventListener("change", e => { e.target.value = B.visKonto(e.target.value) || e.target.value; sjekkUtlegg(); });
+async function meg() { const fraListe = await Lager.person() ? null : await Lager.omMeg(M365.epost(), M365.id(), M365.navn()).catch(() => null); // første gang: det kassereren alt har lagt inn
+  const p = await Lager.person() || (fraListe && { navn: fraListe.navn, adresse: fraListe.adresse || "", poststed: fraListe.poststed || "", telefon: fraListe.telefon || "", konto: fraListe.konto || "" }) || { navn: M365.navn().replace(/\s+/g, " ") }; $("megskjema").reset(); const [postnr, sted] = B.postdeler(p.poststed); for (const f in megFelt) $(megFelt[f]).value = { ...p, postnr, sted }[f] || ""; $("konto").value = p.konto || ""; sjekkMeg(); }
+$("megskjema").addEventListener("input", sjekkMeg);
+$("megskjema").addEventListener("submit", async e => {
+  e.preventDefault(); sjekkMeg(); if (!gyldig(e.target)) return;
+  const p = {}; for (const f in megFelt) p[f] = $(megFelt[f]).value.trim(); p.poststed = B.poststed(p.postnr + " " + p.sted); delete p.postnr; delete p.sted; p.telefon = B.telefon(p.telefon);
+  p.konto = B.visKonto($("konto").value);
+  try { await Lager.lagrePerson(p); await Lager.lagreEgen(M365.epost(), p, M365.id()).then(() => { Lager.lagOversikt().catch(() => {}); }, () => {}); gaTil(sisteHash === "#/send" ? "#/send" : "#/", "Opplysningene er lagret."); } catch (f) { meld("Ble ikke lagret: " + f.message, true); }
+});
+
+/* ===== Send inn ===== */
+let visteIder = []; // bare det brukeren har sett på denne siden, blir sendt
+async function visSend() {
+  const turer = await hentTurer(); visteIder = turer.map(t => t.id); $("sendTittel").textContent = $("sendKnapp").textContent = B.ord(turer).knapp; $("sendTurer").replaceChildren(...turer.map(t => turRad(t)));
+  const s = B.beregnListe(turer); $("sendSum").textContent = B.visKr(s.sum); $("sendKortSum").textContent = B.visKr(s.forening); $("sendKort").hidden = !s.forening;
+  const uten = turer.filter(t => !B.erUtlegg(t) && B.beregnTur(t).poster.some(([n]) => n !== "Bom") && !t.kvitteringer.length).length;
+  $("manglerKvitt").textContent = "Husk kvittering: " + antall(uten, "tur", "turer") + " har utgifter uten kvittering.";
+  $("manglerKvitt").classList.toggle("vis", uten > 0);
+  // Hele kontonummeret, så den som sender inn ser hvor pengene går før det sendes.
+  const p = await Lager.person().catch(() => null), andre = [...new Map(turer.map(B.mottakerFor).filter(Boolean).map(m => [m.navn + m.konto, m])).values()];
+  $("sendKonto").textContent = [p && p.konto && s.sum - s.forening > 0 ? "Utbetales til konto " + p.konto + "." : "", ...andre.map(m => "Kort som tilhører " + m.navn + ": utbetales til konto " + m.konto + ".")].filter(Boolean).join(" ");
+}
+const bytes = async b => new Uint8Array(await b.arrayBuffer());
+async function lagPdfer(person, turer, dato, klokken, mottaker) {
+  const logo = await bytes(await (await fetch(OPPSETT.logo.fil)).blob()), klare = [], blob = b => new Blob([b], { type: "application/pdf" });
+  for (const t of turer) klare.push({ ...t, kvitteringer: await Promise.all(t.kvitteringer.map(async k => ({ type: k.type, bytes: await bytes(k.blob) }))) });
+  const data = { org: OPPSETT.lag, farge: OPPSETT.farge, test: OPPSETT.test, person, mottaker, turer: klare, logo, dato, klokken }, bilag = [];
+  for (const t of klare) bilag.push({ nr: t.nr, filnavn: B.bilagsfil(t), pdf: blob(await ReisePdf.lag(data, t)) });
+  return { bilag, samlet: { filnavn: `${dato.replaceAll("-", " ")} Samlet ${person.navn} ${B.bilagene({ turer })}.pdf`, pdf: blob(await ReisePdf.lag(data)) } };
+}
+/* Sendes fra den som er logget inn: kvittering til en selv, og det samme til kassereren med lenke rett til kassererdelen. Microsoft tar bare imot små vedlegg her, så en stor PDF sendes som lenke. */
+async function sendKvittering(liste, pdf) {
+  const b64 = pdf.size > 2_900_000 ? "" : await new Promise((ok, feil) => { const r = new FileReader(); r.onload = () => ok(r.result.split(",")[1]); r.onerror = () => feil(r.error); r.readAsDataURL(pdf); });
+  const app = location.origin + location.pathname, lenke = b64 ? "" : liste.pdf.adresse, meg = M365.epost();
+  // Kassereren får bare et varsel uten personopplysninger. Det går til den eller dem som har rollen Kasserer under Personer, med adresse i laget. Ellers går det til adressen i oppsettet.
+  const egen = a => a.endsWith("@" + OPPSETT.postDomene); // varselet går bare til adresser i laget
+  const kass = await Lager.personer().then(alle => alle.filter(erKassRolle).map(p => (p.epost || "").toLowerCase()).filter(a => a && (!OPPSETT.postDomene || egen(a))), () => []);
+  const andre = [...new Set(kass.length ? kass : OPPSETT.kopiTil)].filter(a => a !== meg);
+  const send = (e, til) => M365.graf("POST", "/me/sendMail", { kropp: { saveToSentItems: false, message: { subject: e.emne, body: { contentType: "HTML", content: e.html },
+    toRecipients: til.map(address => ({ emailAddress: { address } })),
+    attachments: b64 ? [{ "@odata.type": "#microsoft.graph.fileAttachment", name: e.vedlegg, contentType: "application/pdf", contentBytes: b64 }] : [] } } });
+  const sendVarsel = (e, til) => M365.graf("POST", "/me/sendMail", { kropp: { saveToSentItems: false, message: { subject: e.emne, body: { contentType: "HTML", content: e.html }, toRecipients: til.map(address => ({ emailAddress: { address } })) } } });
+  const feil = []; await send(Epost.lag(liste, OPPSETT.lag, OPPSETT.kontakt, lenke, app, false, OPPSETT.farge), [meg]).catch(() => feil.push("E-postkvitteringen ble ikke sendt. Du finner PDF-en under «Sendt inn»."));
+  if (andre.length) await sendVarsel(Epost.varsel(OPPSETT.lag, app + "#/kasserer", OPPSETT.farge), andre).catch(() => feil.push("Kassereren fikk ikke e-post, men ser innsendingen i appen."));
+  return feil;
+}
+$("sendKnapp").onclick = async () => {
+  $("sendKnapp").disabled = true; meld("Sender inn. Ikke lukk siden …"); clearTimeout(meldTid);
+  try {
+    const person = await Lager.person(), turer = await Promise.all(B.saker((await Lager.turer()).filter(t => visteIder.includes(t.id))).map(Lager.medFiler));
+    if (!turer.length) return gaTil("#/", "Alt er allerede sendt inn.");
+    const { dato, klokken } = B.naa(), lister = [], feil = []; let stopp;
+    // Er det kvitteringer fra i fjor som ikke skal utbetales, og noe skal betales ut i år, blir det én innsending for hvert år. Da havner alt i riktig mappe og Excel-bok.
+    // Er et annet bankkort brukt, blir det en egen innsending, så pengene går til kortets eier.
+    for (const { turer: del, mottaker } of B.delOpp(turer, dato)) try {
+      let pdf; const liste = await Lager.sendInn({ id: Date.now() + "-" + crypto.randomUUID(), innsendt: dato, klokken, person, ...(mottaker ? { mottaker } : {}), sum: B.beregnListe(del), utbetalt: "", test: OPPSETT.test, epost: M365.epost(), turer: del },
+        async del => { const p = await lagPdfer(person, del, dato, klokken, mottaker); pdf = p.samlet.pdf; return p; }, (n, av) => { meld(`Lagrer bilag ${n} av ${av}. Ikke lukk siden …`); clearTimeout(meldTid); });
+      lister.push(liste); // Herfra er den sendt inn. Feil under skal ikke se ut som om innsendingen gikk galt.
+      if (M365.harPost()) feil.push(...await sendKvittering(liste, pdf).catch(() => ["E-postkvitteringen ble ikke sendt. Du finner PDF-en under «Sendt inn»."]));
+    } catch (e) { stopp = e; break; }
+    if (!lister.length) throw stopp;
+    if (!M365.harPost()) feil.push("Vil du ha kvittering, finner du PDF-en under «Sendt inn».");
+    if (stopp) feil.unshift("Resten ble ikke sendt, og ligger fortsatt på forsiden: " + stopp.message);
+    await Lager.lagOversikt().catch(e => feil.push(e.message));
+    const sendt = lister.flatMap(l => l.turer), sum = lister.filter(l => !l.mottaker).reduce((s, l) => s + l.sum.sum, 0), andre = lister.filter(l => l.mottaker && l.sum.sum).map(l => B.visKr(l.sum.sum) + " utbetales til " + l.mottaker.navn + ".").join(" ");
+    gaTil("#/");
+    await spor(stopp ? "Bare en del er sendt inn." : B.ord(sendt).sendt, `Sendt inn ${B.visInnsendt(lister[0])}. Bilagsnummer ${B.bilagene(...lister)}. ${sum ? "Du får utbetalt " + B.visKr(sum) + "." : andre ? "" : "Ingenting skal utbetales."} ${andre} ${feil.length ? [...new Set(feil)].join(" ") : "Du får en kvittering på e-post."}`, "Ferdig");
+  } catch (e) { meld("Kunne ikke sende inn: " + e.message, true); } finally { $("sendKnapp").disabled = false; }
+};
+
+/* ===== Kasserer ===== */
+const visKontakt = k => ["kKontakt", "hKontakt"].forEach(id => $(id).replaceChildren(el("strong", { textContent: k.navn }),
+  ...(k.telefon ? [el("a", { className: "lenke", href: "tel:" + k.telefon.replace(/\s/g, ""), textContent: k.telefon })] : []),
+  ...(k.epost ? [el("a", { className: "lenke liten", href: "mailto:" + k.epost, textContent: "Send e-post" })] : [])));
+/* Tilgang: faste kasserere står i oppsettet (de er også administratorer). Andre blir kasserer når en administrator krysser av for det under Personer.
+   De som ikke er kasserer, ser ikke «Kasserer» i menyen. */
+const visMeny = () => { $("navKasserer").hidden = !kanSe(); };
+const settRoller = alle => { kassererIListen = alle.some(p => erKassRolle(p) && erMeg(p)); leserIListen = alle.some(p => roller(p).includes("Revisor") && erMeg(p)); const k = alle.find(p => erKassRolle(p) && (!OPPSETT.postDomene || (p.epost || "").toLowerCase().endsWith("@" + OPPSETT.postDomene))); if (k) visKontakt(k); visMeny(); };
+async function sjekkRolle() { settRoller(await Lager.personer()); }
+visKontakt(OPPSETT.kontakt);
+// På PC: tabell med innholdet ved siden av. På telefonen: kort, og innholdet i eget vindu.
+const bred = matchMedia("(min-width:1000px)"); bred.onchange = () => { if (!$("kasserer").hidden) kasserer(); };
+async function kasserer() {
+  settRoller(await Lager.personer());
+  $("kassererdel").hidden = !kanSe(); $("testdel").hidden = !OPPSETT.test; if (!kanSe()) return;
+  $("kunLese").hidden = erKasserer(); $("nyPerson").hidden = !erKasserer();
+  const ferdig = l => !!(l.utbetalt || !l.sum.sum); // utbetalt, eller ingenting å betale
+  const lister = (await Lager.lister()).sort((a, b) => ferdig(a) - ferdig(b) || b.id.localeCompare(a.id)), apne = lister.filter(l => !l.utbetalt && l.sum.sum), pp = Samleliste.perPerson(apne);
+  $("personer").replaceChildren(...(pp.length ? pp.map(p => el("li", { className: "rad" },
+    el("div", { className: "mid" }, el("strong", { textContent: p.navn }), el("small", { textContent: `Konto ${p.konto} · ${antall(p.antall, "liste", "lister")} · ${B.visKm(p.km10)}` })),
+    el("span", { className: "belop", textContent: B.visKr(p.sum) }))) : tomRad("Ingenting venter på utbetaling.")));
+  $("kassSum").textContent = B.visKr(apne.reduce((s, l) => s + l.sum.sum, 0));
+  // Ingen avkrysningsboks: haken kommer av seg selv når kassereren har trykket «Til utbetaling» og svart ja.
+  const kryss = l => l.utbetalt ? [el("span", { className: "hake", textContent: "✓", ariaLabel: "Utbetalt" })] : [], sum = l => B.visKr(l.sum.sum || l.sum.forening);
+  fyll($("detalj"), [el("p", { textContent: "Trykk på en rad for å se innholdet her." })]);
+  // Alt som venter, og de 10 siste som er ferdige. Resten vises først når kassereren ber om det, så «Personer» ikke havner langt nede.
+  const ferdige = lister.filter(ferdig), vist = visAlleSendt ? lister : lister.filter(l => !ferdig(l) || ferdige.indexOf(l) < 10);
+  if (!lister.length) $("innsendte").replaceChildren(el("ul", { className: "kort" }, ...tomRad("Ingen har sendt inn ennå.")));
+  else if (bred.matches) $("innsendte").replaceChildren(el("table", {}, el("thead", {}, el("tr", {}, ...["Betalt", "Nummer", "Navn", "Sendt", "Beløp", "Status"].map(t => el("th", { scope: "col", textContent: t })))),
+    el("tbody", {}, ...vist.map(l => {
+      const aapne = () => { visSendt(l); for (const r of $("innsendte").querySelectorAll("tr")) r.classList.toggle("valgt", r === rad); };
+      const rad = el("tr", { onclick: e => { if (!e.target.closest("td:first-child")) aapne(); } }, el("td", {}, ...kryss(l)), el("td", {}, el("button", { type: "button", className: "lenke", textContent: B.bilagene(l) || "Vis" })),
+        el("td", { textContent: hvemNavn(l) }), el("td", { textContent: B.visInnsendt(l) }), el("td", { textContent: sum(l) }), el("td", {}, betalKnapp(l))); return rad;
+    }))));
+  else $("innsendte").replaceChildren(el("ul", { className: "kort" }, ...vist.map(l => el("li", { className: "rad" }, ...kryss(l),
+    el("div", { className: "mid" }, el("strong", { textContent: hvemNavn(l) }), el("small", { textContent: `${B.bilagene(l) ? "Bilag " + B.bilagene(l) + " · " : ""}Sendt ${B.visInnsendt(l)} · ${innhold(l)}` }), betalKnapp(l), seKnapp(l)),
+    el("span", { className: "belop", textContent: sum(l) })))));
+  if (ferdige.length > 10) $("innsendte").append(el("button", { type: "button", className: "btn", id: "visAlleSendt", textContent: visAlleSendt ? "Vis bare de siste" : `Vis alle (${lister.length})`, onclick: () => { visAlleSendt = !visAlleSendt; kasserer(); } }));
+  $("betalt").hidden = true; $("betaltHint").hidden = !apne.length; Lager.oversiktAdresser().catch(() => []).then(b => ["aapneExcel", "aapneExcel2"].forEach((id, i) => { $(id).hidden = !b[i]; if (b[i]) { $(id).href = b[i].adresse; $(id).textContent = "Åpne Excel " + b[i].aar; } }));
+  // Mappen med Excel-bøkene og PDF-ene, for dem som vil se alt som ligger der.
+  M365.graf("GET", "/drives/" + OPPSETT.driveId + "/items/" + OPPSETT.mappeId + "?$select=webUrl").then(m => { $("aapneMappe").href = m.webUrl; $("aapneMappe").hidden = false; }, () => {});
+  synk();
+  $("folk").replaceChildren(...(await (async () => { const alle = Samleliste.folk(lister, await Lager.personer()); return alle.length ? alle.map(p => el("li", { className: "rad" },
+    ...(p.id && erKasserer() ? [el("button", { type: "button", className: "btn endre", ariaLabel: "Endre " + p.navn, textContent: "Endre", onclick: () => visPerson(p) })] : []),
+    el("div", { className: "mid" }, el("strong", { textContent: p.navn + (OPPSETT.kasserere.includes((p.epost || "").toLowerCase()) ? " · Administrator" : "") }), el("br"),
+      el("small", { textContent: !p.konto ? "Kontonummer mangler" : (B.kontofeil(p.konto) ? "Sjekk kontonummeret: " : "Konto ") + p.konto })),
+    rolleFelt(p))) : tomRad("Ingen personer ennå."); })()));
+}
+/* Rollen ved navnet: rullegardin for administrator, ellers bare tekst. */
+let visAlleSendt = false; // kassereren ser bare de siste utbetalte til hen ber om alle
+let aapenRolle = null; // gardinen holdes åpen mens man krysser av flere roller
+function rolleFelt(p) {
+  const har = roller(p), tekst = har.length ? har.join(", ") : "Ingen rolle";
+  if (!p.id || !M365.erKasserer()) return el("span", { className: "rolle", textContent: har.join(", ") });
+  // Gardin med avkrysning: én person kan ha flere roller, for eksempel både leder og kasserer.
+  const bokser = ROLLER.map(r => el("label", {}, el("input", { type: "checkbox", value: r, checked: har.includes(r) }), " " + r));
+  const gardin = el("details", { className: "roller", open: aapenRolle === p.id, ontoggle: () => { if (gardin.open) aapenRolle = p.id; else if (aapenRolle === p.id) aapenRolle = null; } }, el("summary", { textContent: tekst, ariaLabel: "Roller for " + p.navn + ": " + tekst }), el("div", {}, ...bokser));
+  for (const b of bokser) b.firstChild.onchange = () => {
+    const nye = ROLLER.filter((r, i) => bokser[i].firstChild.checked), { lister, rolle, ...person } = p;
+    lagreFolk(() => Lager.lagrePersonen({ ...person, roller: nye, kasserer: nye.includes("Kasserer") }), nye.length ? p.navn + ": " + nye.join(", ").toLowerCase() + "." : "Rollene til " + p.navn + " er fjernet.");
+  };
+  return gardin;
+}
+/* Det som er valgt eller skrevet i Excel, hentes når appen åpnes, når den tas fram igjen og når kassererdelen åpnes. Gjelder alle, så den som har sendt inn, også ser utbetalingen. */
+for (const id of ["avreiseErr", "uDatoErr"]) $(id).textContent = `Velg en dato i ${Object.keys(B.SATSER).join(" eller ")}, ikke fram i tid.`; // årene som har sats
+let synker = null;
+const synk = () => synker ||= (async () => {
+  const n = await Lager.hentFraExcel(); if (!n && !await Lager.nyttAar()) return;
+  const feil = await Lager.lagOversikt().catch(e => e.message); if (document.querySelector("dialog[open]")) return;
+  if (!$("kasserer").hidden) { await kasserer(); meld((n ? antall(n, "endring", "endringer") + " hentet fra Excel. " : "Ny Excel-bok for " + idag().slice(0, 4) + " er laget. ") + (feil || "Alle arkene er oppdatert."), !!feil); }
+  else if (!$("hjem").hidden) { await hjem(); visUtbetalt(mineSendte); }
+})().catch(e => { if (!$("kasserer").hidden) meld("Kunne ikke hente fra Excel: " + e.message, true); }).finally(() => { synker = null; });
+/* Personer som kassereren legger inn. De kommer rett inn i Excel-boken. */
+let personen;
+const FELT = { navn: "folkNavn", konto: "folkKonto", telefon: "folkTelefon", adresse: "folkAdresse", postnr: "folkPost", sted: "folkSted", epost: "folkEpost" };
+function visPerson(p) {
+  personen = p || null; const [postnr, sted] = B.postdeler(p?.poststed); for (const f in FELT) $(FELT[f]).value = { ...p, postnr, sted }[f] || ""; $("folkTittel").textContent = p ? "Endre person" : "Legg til person"; $("folkFjern").hidden = !p; $("folkFeil").textContent = ""; $("folkVindu").showModal();
+}
+$("nyPerson").onclick = () => visPerson(); $("folkAvbryt").onclick = () => $("folkVindu").close();
+async function lagreFolk(gjor, ferdig) {
+  for (const b of $("folkVindu").querySelectorAll("button")) b.disabled = true;
+  try { await gjor(); $("folkVindu").close(); const feil = await Lager.lagOversikt().catch(e => e.message); await kasserer(); meld(ferdig + " " + (feil || "Excel-arket er oppdatert."), !!feil); }
+  catch (e) { $("folkFeil").textContent = e.message; } finally { for (const b of $("folkVindu").querySelectorAll("button")) b.disabled = false; }
+}
+$("folkSkjema").onsubmit = e => {
+  e.preventDefault(); const v = {}; for (const f in FELT) v[f] = $(FELT[f]).value.replace(/\s+/g, " ").trim();
+  const feil = !v.navn ? "Skriv navnet." : v.konto && B.kontofeil(v.konto) || (v.epost && !/^\S+@\S+\.\S+$/.test(v.epost) ? "E-postadressen ser ikke riktig ut." : v.telefon && !B.telefon(v.telefon) ? "Telefonnummeret skal ha 8 siffer." : v.postnr && !/^\d{4}$/.test(v.postnr) ? "Postnummeret skal ha 4 siffer." : ""); $("folkFeil").textContent = feil; if (feil) return;
+  if (v.konto) v.konto = B.visKonto(v.konto); v.telefon = B.telefon(v.telefon); v.poststed = [v.postnr, v.sted].filter(Boolean).join(" "); delete v.postnr; delete v.sted; const { lister, ...gammel } = personen || { id: crypto.randomUUID() }; lagreFolk(() => Lager.lagrePersonen({ ...gammel, ...v }), v.navn + " er lagret.");
+};
+$("folkFjern").onclick = async () => {
+  const p = personen; $("folkVindu").close(); if (await spor(`Fjerne ${p.navn} fra listen?`, "Det personen har sendt inn, slettes ikke.", "Ja, fjern", "Nei, behold", true) !== "ja") return;
+  try { await Lager.fjernPersonen(p.id); const feil = await Lager.lagOversikt().catch(e => e.message); await kasserer(); meld(p.navn + " er fjernet. " + (feil || "")); } catch (e) { meld(e.message, true); }
+};
+$("betalt").onclick = async () => {
+  const ids = new Set([...document.querySelectorAll("#innsendte input:checked")].map(i => i.value)); if (!ids.size) return meld("Kryss av listene du har betalt.", true);
+  const valgt = (await Lager.lister()).filter(l => ids.has(l.id));
+  if (confirm(`Merke ${antall(valgt.length, "liste", "lister")} på til sammen ${B.visKr(valgt.reduce((s, l) => s + l.sum.sum, 0))} som utbetalt i dag?`)) await merkBetalt(valgt);
+};
+/* Kassererdelen: trykk på «Til utbetaling», svar ja, så står det Utbetalt overalt. */
+// Går pengene til et annet kontonummer, står det ved navnet i kassererens liste.
+const hvemNavn = l => l.person.navn + (l.mottaker ? " (utbetales til " + l.mottaker.navn + ")" : "");
+const betalKnapp = l => !l.sum.sum || !erKasserer() ? merke(l) : l.utbetalt ? el("button", { type: "button", className: "merke ok trykk", textContent: merke(l).textContent, ariaLabel: `Endre utbetalingen til ${B.mottaker(l).navn}`,
+  onclick: async e => { e.stopPropagation(); if (await spor("Vil du endre?", `${B.visKr(l.sum.sum)} til ${B.mottaker(l).navn} står som utbetalt ${B.visDato(l.utbetalt)}. Var det feil?`, "Ja, sett til «Til utbetaling»", "Nei, behold", true) !== "ja") return;
+    try { meld("Lagrer …"); await Lager.angreUtbetalt(l.id, idag(), M365.epost()); await kasserer(); meld("Står nå som Til utbetaling. Excel-arket oppdateres …"); // lista først, Excel etterpå
+      const feil = await Lager.lagOversikt().catch(x => x.message); meld("Står nå som Til utbetaling. " + (feil || "Excel-arket er oppdatert."), !!feil); } catch (x) { meld("Ble ikke endret: " + x.message, true); } } }) : el("button", { type: "button", className: "merke trykk", textContent: B.status(l), ariaLabel: `Merk ${B.visKr(l.sum.sum)} til ${l.person.navn} som utbetalt`,
+  onclick: async e => { e.stopPropagation(); if (await spor("Er det betalt?", `${B.visKr(l.sum.sum)} til ${B.mottaker(l).navn}. Da står det Utbetalt overalt, med dagens dato.`, "Ja, utbetalt", "Nei, ikke ennå") === "ja") await merkBetalt([l]); } });
+async function merkBetalt(valgt) {
+  const sum = B.visKr(valgt.reduce((s, l) => s + l.sum.sum, 0));
+  $("betalt").disabled = true; meld("Lagrer …");
+  try {
+    const n = await Lager.merkUtbetalt(valgt.map(l => l.id), idag(), M365.epost()); await kasserer(); // lista oppdateres med en gang, Excel etterpå
+    const tekst = f => n === valgt.length ? sum + " er merket som utbetalt. " + f : `${n} av ${valgt.length} ble merket nå. Resten var allerede merket av en annen. ${f}`;
+    meld(tekst("Excel-arket oppdateres …"), n !== valgt.length);
+    const feil = await Lager.lagOversikt().catch(e => e.message); meld(tekst(feil || "Excel-arket er oppdatert."), n !== valgt.length || !!feil);
+  } catch (e) { meld("Ikke alt ble merket: " + e.message, true); } finally { $("betalt").disabled = false; }
+};
+async function lagExcel(lister, register, avstemming, aar = idag().slice(0, 4), egen, kopi) {
+  if (!egen) lister = lister.filter(l => B.iBok(l, aar));
+  await hentExcel(); const { dato, klokken } = B.naa(), logo = await bytes(await (await fetch(OPPSETT.logo.fil)).blob());
+  return Oversikt(ExcelJS, lister, { lag: OPPSETT.lag, logo, aar, oppdatert: B.visInnsendt({ innsendt: dato, klokken }), perPerson: Samleliste.perPerson, folk: Samleliste.folk(lister, register), avstemming, egen, kopi, tapt: OPPSETT.tapt, farge: OPPSETT.farge });
+}
+async function hentExcel() { if (!window.ExcelJS) await new Promise((ok, feil) => document.head.append(el("script", { src: "assets/exceljs.min.js", onload: ok, onerror: () => feil(new Error("Excel-delen ble ikke lastet.")) }))); }
+/* Excel-arket: kassereren får alt, den som sender inn får bare sitt eget. Kan lastes ned eller sendes fra egen postkasse. */
+const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+async function excelFil(egen) {
+  const alle = await Lager.lister(), navn = M365.navn().replace(/\s+/g, " ").trim();
+  return { navn: `${egen ? "Reiseregninger og kvitteringer " + navn : "Kopi av reiseregninger og kvitteringer " + OPPSETT.bok + " " + idag().slice(0, 4)} ${idag()}.xlsx`, blob: new Blob([egen ? await lagExcel(alle.filter(l => l.eier === M365.id()), [], {}, undefined, true) : await lagExcel(alle, await Lager.personer(), await Lager.avstemming(), undefined, false, true)], { type: XLSX }) };
+}
+const tilB64 = blob => new Promise((ok, feil) => { const r = new FileReader(); r.onload = () => ok(r.result.split(",")[1]); r.onerror = () => feil(r.error); r.readAsDataURL(blob); });
+for (const [id, egen] of [["excel", false], ["mittLast", true]]) $(id).onclick = async () => {
+  $(id).disabled = true; meld("Lager Excel-arket …");
+  try { const f = await excelFil(egen); lastNed(f.blob, f.navn); meld("Excel-arket er lastet ned."); } catch (e) { meld(e.message, true); } finally { $(id).disabled = false; }
+};
+let sendEgen = true;
+for (const [id, egen] of [["excelSend", false], ["mittSend", true]]) $(id).onclick = () => {
+  sendEgen = egen; $("excelTil").value = M365.epost(); $("excelFeil").textContent = ""; $("excelTekst").textContent = egen ? "Arket inneholder det du har sendt inn, og kontonummeret ditt." : "Arket inneholder navn, adresse og kontonummer til alle. Send det bare til noen som skal ha det."; $("excelVindu").showModal();
+};
+$("excelAvbryt").onclick = () => $("excelVindu").close();
+$("excelSkjema").onsubmit = async e => {
+  e.preventDefault(); const til = $("excelTil").value.trim(); if (!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(til)) { $("excelFeil").textContent = "E-postadressen ser ikke riktig ut."; return; }
+  const knapper = $("excelVindu").querySelectorAll("button"); for (const b of knapper) b.disabled = true; $("excelFeil").textContent = "Sender …";
+  try {
+    const f = await excelFil(sendEgen); if (f.blob.size > 2_900_000) throw new Error("Arket er for stort for e-post. Last det ned i stedet.");
+    await M365.graf("POST", "/me/sendMail", { kropp: { saveToSentItems: true, message: { subject: f.navn.replace(".xlsx", ""), body: { contentType: "Text", content: `Hei\n\nHer er Excel-arket med reiseregninger og utlegg fra ${OPPSETT.lag}.\n\nHilsen\n${M365.navn()}` },
+      toRecipients: [{ emailAddress: { address: til } }], attachments: [{ "@odata.type": "#microsoft.graph.fileAttachment", name: f.navn, contentType: XLSX, contentBytes: await tilB64(f.blob) }] } } });
+    $("excelVindu").close(); meld("Excel-arket er sendt til " + til + ".");
+  } catch (x) { $("excelFeil").textContent = "Ble ikke sendt: " + x.message; } finally { for (const b of knapper) b.disabled = false; }
+};
+$("slettProver").onclick = async () => {
+  if (!confirm("Slette alle prøvelistene du har sendt inn?")) return;
+  try { const n = await Lager.slettProver(); await Lager.lagOversikt(); await kasserer(); meld(antall(n, "prøveliste", "prøvelister") + " er slettet."); } catch (e) { meld(e.message, true); }
+};
+
+/* ===== Veiledning for første innlogging. Microsofts side åpnes i en ny fane, så veiledningen blir liggende her. ===== */
+const SIKKERHET = "https://mysignins.microsoft.com/security-info";
+const VEILEDNING = () => [
+  ["Hva er en passnøkkel?", ["Slik setter du opp innloggingen på en ny telefon eller PC, med en passnøkkel.",
+    "En passnøkkel er innlogging uten passord. På telefonen bruker du ansiktet, fingeren eller koden, som når du låser den opp.",
+    "På PC bruker du det samme som når du låser opp PC-en: ansikt, finger eller PIN-kode i Windows, eller fingeren på en Mac. Du kan også bruke telefonen: PC-en viser en kode som du skanner med kameraet på telefonen.",
+    "En passnøkkel er en av de sikreste måtene å logge inn på. Den følger en felles standard som Apple, Google og Microsoft står bak. Den virker bare på den ekte siden, så ingen kan lure den fra deg med en falsk e-post eller nettside.",
+    "Bare du kan bruke den. Det trengs både telefonen eller PC-en din og ansiktet, fingeren eller koden din."],
+    "Mister du telefonen, får den nye telefonen passnøkkelen når du logger inn med samme Apple- eller Google-konto."],
+  ["Dette trenger du", ["Telefonen din.", "E-postadressen og passordet du har fått fra laget.", "Omtrent fem minutter."],
+    ["Viktig: Logg alltid inn med den e-postadressen du fikk invitasjonen på. Med en annen adresse slipper du ikke inn.",
+     "Bruker du e-posten fra jobben, for eksempel kommunen? Da logger du inn i appen slik du gjør på jobben, og bruker passnøkkelen du har der. Du trenger ikke steg 3 til 5.",
+     "Bruker du en privat adresse, som Gmail, Hotmail eller Yahoo? Da logger du inn med den. Microsoft sender deg en kode på e-post, eller sender deg videre til innloggingen hos Google eller Microsoft. Du trenger ikke steg 3 til 5."], false, true],
+  ["Telefonen tar vare på passnøkkelen", ["Du trenger ingen ny app. iPhone lagrer passnøkkelen i Passord-appen, Android lagrer den hos Google.", "Telefonen må ha skjermlås med ansikt, fingeravtrykk eller kode.", "Har du flere enheter med samme Apple- eller Google-konto, får de passnøkkelen også."],
+    "Vil du heller bruke appen Microsoft Authenticator, går det også. Velg den i steg 4."],
+  ["Åpne Microsofts side", ["Trykk på knappen under. Microsofts side åpnes i en ny fane.", "Denne veiledningen blir liggende i fanen du er i nå. Er noe uklart, kan du gå tilbake hit og lese.", "Logg inn med e-postadressen og passordet ditt."], null, true],
+  ["Legg til en passnøkkel", ["Trykk «Legg til påloggingsmetode».", "Velg «Passnøkkel».", "Følg det Microsoft viser på skjermen.", "Når telefonen spør om du vil lagre passnøkkelen, trykker du «Fortsett».", "Sitter du på en PC, kan du velge å bruke telefonen. Da skanner du koden på skjermen med kameraet på telefonen."]],
+  ["Ferdig", ["Gå tilbake til denne fanen.", "Trykk «Logg inn med Microsoft».", "Velg ansikt, fingeravtrykk eller PIN-kode.", "Spør Microsoft om du vil forbli pålogget? Svar «Ja». Da slipper du å logge inn hver gang."],
+    "Står du fast? Ta kontakt med " + [OPPSETT.kontakt.navn, OPPSETT.kontakt.telefon].filter(Boolean).join(", ") + "."]
+];
+let veilNr = 0;
+function visVeiledning() {
+  const steg = VEILEDNING(), [tittel, punkter, merknad, lenke, hopp] = steg[veilNr];
+  $("veilSteg").textContent = `Steg ${veilNr + 1} av ${steg.length}`; $("veilTittel").textContent = tittel;
+  $("veilTekst").replaceChildren(...(veilNr === 0 ? punkter.map(p => el("p", { textContent: p })) : [el("ol", {}, ...punkter.map(p => el("li", { textContent: p })))]), // første steg er forklaring, ikke en liste å gjøre
+    ...(lenke ? [el("a", { className: "btn hoved", href: SIKKERHET, target: "_blank", rel: "noopener", textContent: "Åpne Microsofts side i en ny fane" })] : []),
+    ...[].concat(merknad || []).map(m => el("p", { className: "hint", textContent: m })),
+    ...(hopp ? [el("button", { type: "button", className: "btn", textContent: "Gå rett til siste steg", onclick: () => { veilNr = steg.length - 1; visVeiledning(); $("veilTittel").focus(); } })] : []));
+  $("veilTilbake").hidden = veilNr === 0; $("veilNeste").textContent = veilNr === steg.length - 1 ? (innlogget ? "Til forsiden" : "Lukk veiledningen") : "Neste";
+}
+let innlogget = false;
+// Boksen ligger under innloggingen. Er man logget inn, flyttes den til siden «Veiledning» i menyen.
+const apneVeiledning = () => { $("veilBoks").hidden = false; $("visVeiledning").setAttribute("aria-expanded", true); veilNr = 0; visVeiledning(); };
+const lukkVeiledning = () => { $("veilBoks").hidden = true; $("visVeiledning").setAttribute("aria-expanded", false); };
+const veiledning = () => { $("veilPlass").append($("veilBoks")); apneVeiledning(); };
+$("visVeiledning").onclick = () => { if ($("veilBoks").hidden) { apneVeiledning(); $("veilTittel").focus(); } else lukkVeiledning(); };
+$("veilTilbake").onclick = () => { veilNr--; visVeiledning(); $("veilTittel").focus(); };
+$("veilNeste").onclick = () => { if (veilNr === VEILEDNING().length - 1) { if (innlogget) location.hash = "#/"; else { lukkVeiledning(); $("loggInn").focus(); } return; } veilNr++; visVeiledning(); $("veilTittel").focus(); };
+
+/* ===== Start ===== */
+const loggInn = annen => M365.loggInn(annen).catch(e => meld("Innloggingen startet ikke: " + e.message, true));
+$("loggInn").onclick = () => loggInn(false);
+$("annenKonto").onclick = () => loggInn(true);
+// Bare fra forsiden og kassererdelen, og ikke mens noe lagres. Da går ingenting tapt om siden går innom Microsoft.
+/* Ny utgave av appen: siden lastes på nytt av seg selv, men bare når ingen holder på med noe (ingen skjema, vindu eller bilag åpent). */
+const utgave = () => fetch("assets/app.js", { method: "HEAD", cache: "no-store" }).then(r => r.headers.get("etag") || r.headers.get("last-modified")).catch(() => null);
+let denne = null; utgave().then(u => { denne = u; });
+async function nyUtgave() {
+  if (!denne || document.hidden || !kanForlate() || $("sporsmal").open || document.querySelector("#innsendte .valgt, details.roller[open]")) return;
+  const u = await utgave(); if (u && u !== denne) return location.reload();
+  if (location.hash === "#/kasserer") kasserer().catch(() => {}); // nye innsendinger kommer fram uten at kassereren må oppdatere
+}
+setInterval(nyUtgave, 3 * 60 * 1000); document.addEventListener("visibilitychange", nyUtgave);
+const kanForlate = () => !endret && !$("folkVindu").open && !$("sendtVindu").open && /^(#\/(kasserer)?)?$/.test(location.hash) && !$("betalt").disabled;
+addEventListener("pageshow", e => { if (e.persisted) location.reload(); }); // tilbake fra Microsofts side uten å logge inn
+$("loggUt").onclick = () => M365.loggUt();
+(async () => {
+  let inne = false;
+  try { inne = await M365.start(kanForlate); } catch (e) { meld(/AADSTS50105/.test(e.message) ? "Du har ikke tilgang til appen. Ta kontakt med " + OPPSETT.kontakt.navn + "." : "Innloggingen virket ikke. Prøv igjen. (" + (e.errorCode || e.message) + ")", true); }
+  if (!inne) { // Uten innlogging: menyen har bare «Veiledning», som åpner boksen under innloggingen
+    $("annenKonto").hidden = !M365.sist(); $("inn").hidden = false; document.querySelector("nav").hidden = false; document.querySelectorAll("nav a.inne").forEach(a => a.hidden = true);
+    const ute = () => { if (location.hash !== "#/veiledning") return; apneVeiledning(); $("veilBoks").scrollIntoView({ block: "start" }); $("veilTittel").focus(); history.replaceState(null, "", "#/"); };
+    addEventListener("hashchange", ute); ute(); return;
+  }
+  innlogget = true;
+  Lager = lagLager({ graf: M365.graf, hentFil: M365.hentFil, driveId: OPPSETT.driveId, mappeId: OPPSETT.mappeId, serie: OPPSETT.serie, bok: OPPSETT.bok, bruker: M365.id(), excel: lagExcel, lesExcel: async fil => { await hentExcel(); return Oversikt.endringer(ExcelJS, await fil.arrayBuffer()); },
+    aapen: { ...AapenBok({ graf: M365.graf, hentExcel: async () => { await hentExcel(); return ExcelJS; } }), endringer: bok => Oversikt.endringer(null, null, bok) }, dagen: t => B.naa(t ? new Date(t) : new Date()).dato });
+  $("hvem").textContent = M365.navn() + " (" + M365.epost() + ")"; document.querySelector("nav").hidden = false; $("mittSend").hidden = $("excelSend").hidden = !M365.harPost();
+  visMeny(); sjekkRolle().catch(() => {});
+  addEventListener("hashchange", vis); vis().then(synk);
+  document.addEventListener("visibilitychange", () => { if (document.hidden || !kanForlate()) return; M365.forny(); synk();
+    // Appen lå åpen i bakgrunnen: hent på nytt, så en utbetaling vises med én gang.
+    if (!$("hjem").hidden && !$("sendtVindu").open && !$("sporsmal").open) hjem().then(() => visUtbetalt(mineSendte)).catch(() => {}); });
+})();
