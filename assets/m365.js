@@ -84,6 +84,8 @@ const M365 = (() => {
   }
 
   const epost = () => konto.username.toLowerCase();
-  return { start, forny, sist, loggInn, loggUt, graf, hentFil, epost, harPost: () => epost().endsWith("@" + OPPSETT.postDomene), navn: () => konto.name || "", id: () => konto.localAccountId,
+  // Bare kontoer med adresse hos Hørselsforbundet. Selve sperren er tilgangen til SharePoint-området; dette stopper gjester med privat adresse før appen åpnes.
+  const slippInn = () => { const d = epost().split("@").pop(); return d === OPPSETT.kontoer || d.endsWith("." + OPPSETT.kontoer); };
+  return { start, slippInn, forny, sist, loggInn, loggUt, graf, hentFil, epost, harPost: () => epost().endsWith("@" + OPPSETT.postDomene), navn: () => konto.name || "", id: () => konto.localAccountId,
     erKasserer: () => OPPSETT.kasserere.includes(epost()) };
 })();

@@ -737,31 +737,28 @@ $("slettProver").onclick = async () => {
 /* ===== Veiledning for første innlogging. Microsofts side åpnes i en ny fane, så veiledningen blir liggende her. ===== */
 const SIKKERHET = "https://mysignins.microsoft.com/security-info";
 const VEILEDNING = () => [
-  ["Hva er en passnøkkel?", ["Slik setter du opp innloggingen på en ny telefon eller PC, med en passnøkkel.",
-    "En passnøkkel er innlogging uten passord. På telefonen bruker du ansiktet, fingeren eller koden, som når du låser den opp.",
+  ["Hva er en tilgangsnøkkel?", ["Slik setter du opp innloggingen på en ny telefon eller PC, med en tilgangsnøkkel.",
+    "En tilgangsnøkkel er innlogging uten passord. På telefonen bruker du ansiktet, fingeren eller koden, som når du låser den opp.",
     "På PC bruker du det samme som når du låser opp PC-en: ansikt, finger eller PIN-kode i Windows, eller fingeren på en Mac. Du kan også bruke telefonen: PC-en viser en kode som du skanner med kameraet på telefonen.",
-    "En passnøkkel er en av de sikreste måtene å logge inn på. Den følger en felles standard som Apple, Google og Microsoft står bak. Den virker bare på den ekte siden, så ingen kan lure den fra deg med en falsk e-post eller nettside.",
+    "En tilgangsnøkkel er en av de sikreste måtene å logge inn på. Den følger en felles standard som Apple, Google og Microsoft står bak. Den virker bare på den ekte siden, så ingen kan lure den fra deg med en falsk e-post eller nettside.",
     "Bare du kan bruke den. Det trengs både telefonen eller PC-en din og ansiktet, fingeren eller koden din."],
-    "Mister du telefonen, får den nye telefonen passnøkkelen når du logger inn med samme Apple- eller Google-konto."],
-  ["Dette trenger du", ["Telefonen din.", "E-postadressen og passordet du har fått fra laget.", "Omtrent fem minutter."],
-    ["Viktig: Logg alltid inn med den e-postadressen du fikk invitasjonen på. Med en annen adresse slipper du ikke inn.",
-     "Bruker du e-posten fra jobben, for eksempel kommunen? Da logger du inn i appen slik du gjør på jobben, og bruker passnøkkelen du har der. Du trenger ikke steg 3 til 5.",
-     "Bruker du en privat adresse, som Gmail, Hotmail eller Yahoo? Da logger du inn med den. Microsoft sender deg en kode på e-post, eller sender deg videre til innloggingen hos Google eller Microsoft. Du trenger ikke steg 3 til 5."], false, true],
-  ["Telefonen tar vare på passnøkkelen", ["Du trenger ingen ny app. iPhone lagrer passnøkkelen i Passord-appen, Android lagrer den hos Google.", "Telefonen må ha skjermlås med ansikt, fingeravtrykk eller kode.", "Har du flere enheter med samme Apple- eller Google-konto, får de passnøkkelen også."],
+    "Mister du telefonen, får den nye telefonen tilgangsnøkkelen når du logger inn med samme Apple- eller Google-konto."],
+  ["Dette trenger du", ["Telefonen din.", "E-postadressen og passordet du har fått hos Hørselsforbundet.", "Omtrent fem minutter."],
+    "Appen er bare for dem som har e-postadresse hos Hørselsforbundet og tilgang til SharePoint-siden for styret. Logg inn med den samme kontoen som du bruker der. Med jobbadresse eller privat adresse slipper du ikke inn."],
+  ["Telefonen tar vare på tilgangsnøkkelen", ["Du trenger ingen ny app. iPhone lagrer tilgangsnøkkelen i Passord-appen, Android lagrer den hos Google.", "Telefonen må ha skjermlås med ansikt, fingeravtrykk eller kode.", "Har du flere enheter med samme Apple- eller Google-konto, får de tilgangsnøkkelen også."],
     "Vil du heller bruke appen Microsoft Authenticator, går det også. Velg den i steg 4."],
-  ["Åpne Microsofts side", ["Trykk på knappen under. Microsofts side åpnes i en ny fane.", "Denne veiledningen blir liggende i fanen du er i nå. Er noe uklart, kan du gå tilbake hit og lese.", "Logg inn med e-postadressen og passordet ditt."], null, true],
-  ["Legg til en passnøkkel", ["Trykk «Legg til påloggingsmetode».", "Velg «Passnøkkel».", "Følg det Microsoft viser på skjermen.", "Når telefonen spør om du vil lagre passnøkkelen, trykker du «Fortsett».", "Sitter du på en PC, kan du velge å bruke telefonen. Da skanner du koden på skjermen med kameraet på telefonen."]],
+  ["Åpne Microsofts side", ["Trykk på knappen under. Microsofts side åpnes i en ny fane.", "Denne veiledningen blir liggende i fanen du er i nå. Er noe uklart, kan du gå tilbake hit og lese.", "Logg inn med e-postadressen din hos Hørselsforbundet og passordet ditt."], null, true],
+  ["Legg til en tilgangsnøkkel", ["Trykk «Legg til påloggingsmetode».", "Velg «Tilgangsnøkkel». Noen steder heter den «Passnøkkel».", "Følg det Microsoft viser på skjermen.", "Når telefonen spør om du vil lagre tilgangsnøkkelen, trykker du «Fortsett».", "Sitter du på en PC, kan du velge å bruke telefonen. Da skanner du koden på skjermen med kameraet på telefonen."]],
   ["Ferdig", ["Gå tilbake til denne fanen.", "Trykk «Logg inn med Microsoft».", "Velg ansikt, fingeravtrykk eller PIN-kode.", "Spør Microsoft om du vil forbli pålogget? Svar «Ja». Da slipper du å logge inn hver gang."],
-    "Står du fast? Ta kontakt med " + [OPPSETT.kontakt.navn, OPPSETT.kontakt.telefon].filter(Boolean).join(", ") + "."]
+    "Står du fast? Ta kontakt med " + [OPPSETT.kontakt.navn.replace(/^Kassereren$/, "kassereren"), OPPSETT.kontakt.telefon].filter(Boolean).join(", ") + "."]
 ];
 let veilNr = 0;
 function visVeiledning() {
-  const steg = VEILEDNING(), [tittel, punkter, merknad, lenke, hopp] = steg[veilNr];
+  const steg = VEILEDNING(), [tittel, punkter, merknad, lenke] = steg[veilNr];
   $("veilSteg").textContent = `Steg ${veilNr + 1} av ${steg.length}`; $("veilTittel").textContent = tittel;
   $("veilTekst").replaceChildren(...(veilNr === 0 ? punkter.map(p => el("p", { textContent: p })) : [el("ol", {}, ...punkter.map(p => el("li", { textContent: p })))]), // første steg er forklaring, ikke en liste å gjøre
     ...(lenke ? [el("a", { className: "btn hoved", href: SIKKERHET, target: "_blank", rel: "noopener", textContent: "Åpne Microsofts side i en ny fane" })] : []),
-    ...[].concat(merknad || []).map(m => el("p", { className: "hint", textContent: m })),
-    ...(hopp ? [el("button", { type: "button", className: "btn", textContent: "Gå rett til siste steg", onclick: () => { veilNr = steg.length - 1; visVeiledning(); $("veilTittel").focus(); } })] : []));
+    ...[].concat(merknad || []).map(m => el("p", { className: "hint", textContent: m })));
   $("veilTilbake").hidden = veilNr === 0; $("veilNeste").textContent = veilNr === steg.length - 1 ? (innlogget ? "Til forsiden" : "Lukk veiledningen") : "Neste";
 }
 let innlogget = false;
@@ -793,6 +790,7 @@ $("loggUt").onclick = () => M365.loggUt();
 (async () => {
   let inne = false;
   try { inne = await M365.start(kanForlate); } catch (e) { meld(/AADSTS50105/.test(e.message) ? "Du har ikke tilgang til appen. Ta kontakt med " + OPPSETT.kontakt.navn + "." : "Innloggingen virket ikke. Prøv igjen. (" + (e.errorCode || e.message) + ")", true); }
+  if (inne && !M365.slippInn()) { inne = false; meld("Du er logget inn som " + M365.epost() + ". Appen er bare for dem som har e-postadresse hos Hørselsforbundet. Trykk «Bruk en annen konto».", true); }
   if (!inne) { // Uten innlogging: menyen har bare «Veiledning», som åpner boksen under innloggingen
     $("annenKonto").hidden = !M365.sist(); $("inn").hidden = false; document.querySelector("nav").hidden = false; document.querySelectorAll("nav a.inne").forEach(a => a.hidden = true);
     const ute = () => { if (location.hash !== "#/veiledning") return; apneVeiledning(); $("veilBoks").scrollIntoView({ block: "start" }); $("veilTittel").focus(); history.replaceState(null, "", "#/"); };

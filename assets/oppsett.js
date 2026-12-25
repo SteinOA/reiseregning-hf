@@ -14,6 +14,7 @@ const OPPSETT = {
   kasserere: ["styre1@ostfold.horselsforbundet.no"],
   kopiTil: ["styre1@ostfold.horselsforbundet.no"],
   postDomene: "ostfold.horselsforbundet.no",
+  kontoer: "horselsforbundet.no", // bare adresser her, og på underdomener som ostfold.horselsforbundet.no, slipper inn i appen
   kontakt: { navn: "Kassereren", telefon: "", epost: "kasserer@ostfold.horselsforbundet.no" }, // uten navn, for filen ligger åpent på nett
   navn: "Reiseregning og kvitteringer Hørselsforbundet Østfold", kortnavn: "Reise HF", // navnet på snarveien: kortnavn under ikonet på telefonen, navn ellers. Står også i manifest.webmanifest
   annetKort: true, // valget «Et annet bankkort» på kvitteringer: pengene går til kortets eier
