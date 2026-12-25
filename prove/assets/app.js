@@ -6,10 +6,12 @@ const el = (tag, egenskaper = {}, ...barn) => { const e = Object.assign(document
 let meldTid; // vanlige meldinger forsvinner av seg selv, feil blir stående
 const meld = (t, feil, angre) => { clearTimeout(meldTid); $("melding").textContent = t || ""; if (t && angre) $("melding").append(el("button", { type: "button", className: "btn", textContent: "Angre", onclick: angre })); $("melding").className = feil ? "feil" : ""; if (t && !feil) meldTid = setTimeout(meld, angre ? 20000 : 6000); };
 const antall = (n, en, flere) => n + " " + (n === 1 ? en : flere);
-let kassererIListen = false, leserIListen = false; const erKasserer = () => M365.erKasserer() || kassererIListen;
-/* Roller under Personer. Bare administrator (de faste i oppsettet) kan endre dem. Kasserer: alt på kassererens side. Revisor: kan se, ikke endre.
+let kassererIListen = false, leserIListen = false, adminIListen = null; // null: listen er ikke lest ennå
+const ADMIN = { faste: OPPSETT.kasserere, domene: OPPSETT.kontoer }, meg_ = () => ({ id: M365.id(), epost: M365.epost(), navn: M365.navn() });
+const erAdmin = () => adminIListen ?? M365.erKasserer(), erKasserer = () => erAdmin() || kassererIListen;
+/* Roller under Personer. Bare administrator kan endre dem. Administrator: alt kassereren kan, og gir verv og tilgang. Kasserer: alt på kassererens side. Revisor: kan se, ikke endre.
    De andre rollene viser bare hvem som er hva, og gir ingen ekstra tilgang. */
-const ROLLER = ["Leder", "Nestleder", "Kasserer", "Sekretær", "Styremedlem", "Varamedlem", "Revisor", "Medlem"];
+const ROLLER = ["Leder", "Nestleder", "Kasserer", "Sekretær", "Styremedlem", "Varamedlem", "Medlem", "Revisor", "Administrator"];
 const roller = p => Array.isArray(p.roller) ? p.roller : p.rolle ? [p.rolle] : p.kasserer === true ? ["Kasserer"] : []; // én person kan ha flere roller
 const erKassRolle = p => roller(p).includes("Kasserer"), kanSe = () => erKasserer() || leserIListen;
 const erMeg = p => (p.epost || "").toLowerCase() === M365.epost();
@@ -585,10 +587,10 @@ $("sendKnapp").onclick = async () => {
 const visKontakt = k => ["kKontakt", "hKontakt"].forEach(id => $(id).replaceChildren(el("strong", { textContent: k.navn }),
   ...(k.telefon ? [el("a", { className: "lenke", href: "tel:" + k.telefon.replace(/\s/g, ""), textContent: k.telefon })] : []),
   ...(k.epost ? [el("a", { className: "lenke liten", href: "mailto:" + k.epost, textContent: "Send e-post" })] : [])));
-/* Tilgang: faste kasserere står i oppsettet (de er også administratorer). Andre blir kasserer når en administrator krysser av for det under Personer.
+/* Tilgang: administratorene velges under Personer. Adressene i oppsettet gjelder bare til noen er valgt. Andre blir kasserer når en administrator krysser av for det.
    De som ikke er kasserer, ser ikke «Kasserer» i menyen. */
 const visMeny = () => { $("navKasserer").hidden = !kanSe(); };
-const settRoller = alle => { kassererIListen = alle.some(p => erKassRolle(p) && erMeg(p)); leserIListen = alle.some(p => roller(p).includes("Revisor") && erMeg(p)); const k = alle.find(p => erKassRolle(p) && (!OPPSETT.postDomene || (p.epost || "").toLowerCase().endsWith("@" + OPPSETT.postDomene))); if (k) visKontakt(k); visMeny(); };
+const settRoller = alle => { adminIListen = B.erAdmin(alle, meg_(), ADMIN); kassererIListen = alle.some(p => erKassRolle(p) && erMeg(p)); leserIListen = alle.some(p => roller(p).includes("Revisor") && erMeg(p)); const k = alle.find(p => erKassRolle(p) && (!OPPSETT.postDomene || (p.epost || "").toLowerCase().endsWith("@" + OPPSETT.postDomene))); if (k) visKontakt(k); visMeny(); };
 async function sjekkRolle() { settRoller(await Lager.personer()); }
 visKontakt(OPPSETT.kontakt);
 // På PC: tabell med innholdet ved siden av. På telefonen: kort, og innholdet i eget vindu.
@@ -629,11 +631,11 @@ async function kasserer(behold) { // behold: innholdet ved siden av blir ståend
   // Mappen med Excel-bøkene og PDF-ene, for dem som vil se alt som ligger der.
   M365.graf("GET", "/drives/" + OPPSETT.driveId + "/items/" + OPPSETT.mappeId + "?$select=webUrl").then(m => { $("aapneMappe").href = m.webUrl; $("aapneMappe").hidden = false; }, () => {});
   synk();
-  $("folk").replaceChildren(...(await (async () => { const alle = Samleliste.folk(lister, await Lager.personer()); return alle.length ? alle.map(p => el("li", { className: "rad" },
+  $("folk").replaceChildren(...(await (async () => { const alle = Samleliste.folk(lister, await Lager.personer()), fast = erAdmin() && !alle.some(p => B.gyldigAdmin(p, ADMIN.domene)); return alle.length ? alle.map(p => el("li", { className: "rad" },
     ...(p.id && erKasserer() ? [el("button", { type: "button", className: "btn endre", ariaLabel: "Endre navn og konto for " + p.navn, textContent: "Endre navn og konto", onclick: () => visPerson(p) })] : []),
-    el("div", { className: "mid" }, el("strong", { textContent: p.navn + (erMeg(p) ? " (deg)" : "") + (OPPSETT.kasserere.includes((p.epost || "").toLowerCase()) ? " · Administrator" : "") }), el("br"),
+    el("div", { className: "mid" }, el("strong", { textContent: p.navn + (erMeg(p) ? " (deg)" : "") + (B.gyldigAdmin(p, ADMIN.domene) || (fast && erMeg(p)) ? " · Administrator" : "") }), el("br"),
       el("small", { textContent: !p.konto ? "Kontonummer mangler" : (B.kontofeil(p.konto) ? "Sjekk kontonummeret: " : "Konto ") + p.konto })),
-    rolleFelt(p))) : tomRad("Ingen personer ennå."); })()));
+    rolleFelt(p, fast && erMeg(p)))) : tomRad("Ingen personer ennå."); })()));
 }
 /* Rollen ved navnet: rullegardin for administrator, ellers bare tekst. */
 let visAlleSendt = false; // kassereren ser bare de siste utbetalte til hen ber om alle
@@ -642,19 +644,24 @@ let aapenRolle = null; // gardinen holdes åpen mens man krysser av flere roller
 const lukkRoller = () => { aapenRolle = null; for (const d of document.querySelectorAll("details.roller[open]")) d.open = false; };
 document.addEventListener("click", e => { if (aapenRolle && !e.target.closest("details.roller")) lukkRoller(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && aapenRolle) lukkRoller(); });
-function rolleFelt(p) {
-  const har = roller(p), tekst = har.length ? har.join(", ") : "Ikke valgt";
-  if (!p.id || !M365.erKasserer()) return el("span", { className: "rolle", textContent: har.join(", ") });
+function rolleFelt(p, fast) { // fast: administrator fra oppsettet, før noen er valgt
+  const har = fast ? [...new Set([...roller(p), "Administrator"])] : roller(p), tekst = har.length ? har.join(", ") : "Ikke valgt";
+  if (!p.id || !erAdmin()) return el("span", { className: "rolle", textContent: har.join(", ") });
   // Gardin med avkrysning: én person kan ha flere roller, for eksempel både leder og kasserer.
-  const TILGANG = { Kasserer: "kan kontrollere, rette og merke som utbetalt, og får e-post når noen sender inn", Revisor: "kan se alt, men ikke endre noe" }; // de andre rollene er bare verv
+  const TILGANG = { Kasserer: "kan kontrollere, rette og merke som utbetalt, og får e-post når noen sender inn", Revisor: "kan se alt, men ikke endre noe", Administrator: "kan alt kassereren kan, og kan gi andre verv og tilgang" }; // de andre rollene er bare verv
   const bokser = ROLLER.map(r => el("label", {}, el("input", { type: "checkbox", value: r, checked: har.includes(r) }), el("span", {}, r, ...(TILGANG[r] ? [el("small", { textContent: TILGANG[r] })] : []))));
   const gruppe = (navn, med) => [el("strong", { textContent: navn }), ...bokser.filter((b, i) => !!TILGANG[ROLLER[i]] === med)];
   const gardin = el("details", { className: "roller", open: aapenRolle === p.id, ontoggle: () => { if (!gardin.isConnected) return; if (gardin.open) { if (aapenRolle !== p.id) { aapenRolle = p.id; gardin.scrollIntoView({ block: "nearest" }); } } else if (aapenRolle === p.id) aapenRolle = null; } }, el("summary", { ariaLabel: "Verv og tilgang for " + p.navn + ": " + tekst }, el("span", {}, el("small", { textContent: "Verv og tilgang" }), tekst)), el("div", {}, ...gruppe("Verv", false), ...gruppe("Tilgang til kassererdelen", true), el("button", { type: "button", className: "btn hoved ferdig", textContent: "Ferdig", onclick: () => lukkRoller() })));
-  for (const b of bokser) b.firstChild.onchange = () => {
-    const nye = ROLLER.filter((r, i) => bokser[i].firstChild.checked), { lister, rolle, ...person } = p;
-    lagreFolk(() => Lager.lagrePersonen({ ...person, roller: nye, kasserer: nye.includes("Kasserer") }), nye.length ? p.navn + ": " + nye.join(", ").toLowerCase() + "." : "Rollene til " + p.navn + " er fjernet.");
+  for (const b of bokser) b.firstChild.onchange = async () => {
+    const nye = ROLLER.filter((r, i) => bokser[i].firstChild.checked), ny = b.firstChild.value === "Administrator", paa = b.firstChild.checked;
+    if (ny && await spor(paa ? `Gjøre ${p.navn} til administrator?` : `Fjerne ${p.navn} som administrator?`, paa ? "En administrator ser alt, kan betale ut som kassereren, og bestemmer hvem som får tilgang." : B.sammeBruker(p, meg_()) ? "Da kan du ikke lenger gi andre tilgang, og du kan ikke angre det selv." : "Da kan ikke personen gi andre tilgang lenger.", paa ? "Ja, gi tilgang" : "Ja, fjern", "Nei", !paa) !== "ja") { b.firstChild.checked = !paa; return; }
+    lagreRoller(() => Lager.settRoller(p.id, nye, meg_(), ADMIN), nye.length ? p.navn + ": " + nye.join(", ").toLowerCase() + "." : "Rollene til " + p.navn + " er fjernet.");
   };
   return gardin;
+}
+async function lagreRoller(gjor, ferdig) {
+  try { await gjor(); } catch (e) { await kasserer().catch(() => {}); return meld(e.message, true); }
+  const feil = await Lager.lagOversikt().catch(e => e.message); await kasserer(); meld(ferdig + " " + (feil || ""), !!feil);
 }
 /* Det som er valgt eller skrevet i Excel, hentes når appen åpnes, når den tas fram igjen og når kassererdelen åpnes. Gjelder alle, så den som har sendt inn, også ser utbetalingen. */
 for (const id of ["avreiseErr", "uDatoErr"]) $(id).textContent = `Velg en dato i ${Object.keys(B.SATSER).join(" eller ")}, ikke fram i tid.`; // årene som har sats
@@ -669,7 +676,7 @@ const synk = () => synker ||= (async () => {
 let personen;
 const FELT = { navn: "folkNavn", konto: "folkKonto", telefon: "folkTelefon", adresse: "folkAdresse", postnr: "folkPost", sted: "folkSted", epost: "folkEpost" };
 function visPerson(p) {
-  personen = p || null; const [postnr, sted] = B.postdeler(p?.poststed); for (const f in FELT) $(FELT[f]).value = { ...p, postnr, sted }[f] || ""; $("folkTittel").textContent = p ? "Endre person" : "Legg til person"; $("folkFjern").hidden = !p || !M365.erKasserer(); /* kassereren kan legge til og endre, bare administrator kan fjerne */ $("folkFeil").textContent = ""; $("folkVindu").showModal();
+  personen = p || null; const [postnr, sted] = B.postdeler(p?.poststed); for (const f in FELT) $(FELT[f]).value = { ...p, postnr, sted }[f] || ""; $("folkTittel").textContent = p ? "Endre person" : "Legg til person"; $("folkFjern").hidden = !p || !erAdmin(); /* kassereren kan legge til og endre, bare administrator kan fjerne */ $("folkFeil").textContent = ""; $("folkVindu").showModal();
 }
 $("nyPerson").onclick = () => visPerson(); $("folkAvbryt").onclick = () => $("folkVindu").close();
 async function lagreFolk(gjor, ferdig) {
@@ -680,12 +687,13 @@ async function lagreFolk(gjor, ferdig) {
 $("folkSkjema").onsubmit = e => {
   e.preventDefault(); const v = {}; for (const f in FELT) v[f] = $(FELT[f]).value.replace(/\s+/g, " ").trim();
   const feil = !v.navn ? "Skriv navnet." : v.konto && B.kontofeil(v.konto) || (v.epost && !/^\S+@\S+\.\S+$/.test(v.epost) ? "E-postadressen ser ikke riktig ut." : v.telefon && !B.telefon(v.telefon) ? "Telefonnummeret skal ha 8 siffer." : v.postnr && !/^\d{4}$/.test(v.postnr) ? "Postnummeret skal ha 4 siffer." : ""); $("folkFeil").textContent = feil; if (feil) return;
+  if (personen && roller(personen).includes("Administrator") && v.epost.toLowerCase() !== (personen.epost || "").toLowerCase() && (!erAdmin() || !B.kanAdmin({ ...personen, epost: v.epost }, ADMIN.domene))) { $("folkFeil").textContent = erAdmin() ? "En administrator må ha e-postadresse hos Hørselsforbundet." : "Bare en administrator kan endre e-postadressen til en administrator."; return; }
   if (v.konto) v.konto = B.visKonto(v.konto); v.telefon = B.telefon(v.telefon); v.poststed = [v.postnr, v.sted].filter(Boolean).join(" "); delete v.postnr; delete v.sted; const { lister, ...gammel } = personen || { id: crypto.randomUUID() }; lagreFolk(() => Lager.lagrePersonen({ ...gammel, ...v }), v.navn + " er lagret.");
 };
 $("folkFjern").onclick = async () => {
-  if (!M365.erKasserer()) return;
+  if (!erAdmin()) return;
   const p = personen; $("folkVindu").close(); if (await spor(`Fjerne ${p.navn} fra listen?`, "Det personen har sendt inn, slettes ikke.", "Ja, fjern", "Nei, behold", true) !== "ja") return;
-  try { await Lager.fjernPersonen(p.id); const feil = await Lager.lagOversikt().catch(e => e.message); await kasserer(); meld(p.navn + " er fjernet. " + (feil || "")); } catch (e) { meld(e.message, true); }
+  try { await Lager.fjernPersonen(p.id, ADMIN.domene); const feil = await Lager.lagOversikt().catch(e => e.message); await kasserer(); meld(p.navn + " er fjernet. " + (feil || "")); } catch (e) { meld(e.message, true); }
 };
 const avkrysset = id => [...$(id).querySelectorAll("input.velg:checked")].map(i => i.value);
 /* Knappene sier hva de gjelder, og følger med nederst på skjermen så lenge noe i listen er krysset av. */

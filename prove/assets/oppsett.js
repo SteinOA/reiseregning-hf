@@ -11,7 +11,7 @@ const OPPSETT = {
   stil: { "--ink": "#134357", "--soft": "#EBF7FF", "--meldingbunn": "#EBF7FF", "--kant": "#C7E7FF", "--tittel": "Georgia, serif", "--tittelvekt": "400", "--tekst": "\"Avenir Next\", system-ui, \"Segoe UI\", Roboto, Arial, sans-serif" },
   // Microsoft 365 hos Hørselsforbundet. Virker først når Hørselsforbundet sentralt har åpnet SharePoint-området for appen. Prøveserveren bytter ut disse med en mappe på PC-en.
   klientId: "1687150d-4347-4abe-a9e8-5596fe69038a", tenantId: "974a1eed-3fe2-4d12-aecf-59c52fd9db2a", driveId: "b!nwyFPVHGA0S8DaNuAnL8HhB8sQJljTFOlQAUrqFD1LMFxVr6GqtfTrc8SwkhQfOY", mappeId: "01WMVMJLC7E63F2J2LYZFJRAIRQ774EH2Q",
-  kasserere: ["styre1@ostfold.horselsforbundet.no"],
+  kasserere: ["styre1@ostfold.horselsforbundet.no"], // første administrator. Gjelder bare til en administrator er valgt i appen, under Personer
   kopiTil: ["styre1@ostfold.horselsforbundet.no"],
   postDomene: "ostfold.horselsforbundet.no",
   kontoer: "horselsforbundet.no", // bare adresser her, og på underdomener som ostfold.horselsforbundet.no, slipper inn i appen
@@ -29,4 +29,4 @@ const OPPSETT = {
 };
 
 // Prøvesiden: ingen ekte ID-er eller adresser i bruk
-Object.assign(OPPSETT, { klientId: "", tenantId: "", driveId: "PROVE", mappeId: "ROT", kasserere: ["prove@example.com"], kopiTil: ["kasserer@example.com"], postDomene: "example.com", kontakt: { navn: "Kassereren", telefon: "", epost: "kasserer@example.com" }, test: true });
+Object.assign(OPPSETT, { klientId: "", tenantId: "", driveId: "PROVE", mappeId: "ROT", kasserere: ["prove@example.com"], kopiTil: ["kasserer@example.com"], postDomene: "example.com", kontoer: "example.com", kontakt: { navn: "Kassereren", telefon: "", epost: "kasserer@example.com" }, test: true });

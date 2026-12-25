@@ -170,5 +170,12 @@
   /* Hører listen til i Excel-boken for dette året? Alt fra det året, og det fra tidligere år som ikke var betalt da året begynte. */
   const iBok = (l, bok) => aar(l) === String(bok) || (aar(l) < String(bok) && (l.utbetalt ? l.utbetalt.slice(0, 4) >= String(bok) : !!l.sum.sum));
 
-  return { SATSER, avvist, godkjente, kontrollert, steg, beregnSak, sakStatus, betaltMed, utbetales, mottaker, mottakerFor, delOpp, aar, aarsvis, iBok, km, ore, valgfriOre, sats, erUtlegg, erTapt, slag, timer, visTimer, beregnTur, beregnListe, tidligere, naa, visInnsendt, visKonto, kontofeil, poststed, postdeler, telefon, saker, bilagsaar, bilag, bilagene, bilagsfil, medDato, ord, status, visKr, visKm, visDato };
+  /* Administratorer velges under Personer. Bare den med adresse hos forbundet, eller som har logget inn før, teller, ellers kunne alle bli stengt ute.
+     Er ingen valgt, gjelder adressene i oppsettet. Er kontoen kjent, må den stemme; en endret e-postadresse gir da ingen tilgang. */
+  const liten = t => String(t || "").trim().toLowerCase(), harAdresse = (p, domene) => { const d = liten(p.epost).split("@")[1] || ""; return !domene || d === domene || d.endsWith("." + domene); };
+  const kanAdmin = (p, domene) => !!p.bruker || (!!p.epost && harAdresse(p, domene)), gyldigAdmin = (p, domene) => Array.isArray(p.roller) && p.roller.includes("Administrator") && kanAdmin(p, domene);
+  const sammeBruker = (p, meg) => p.bruker ? p.bruker === meg.id : !!p.epost && liten(p.epost) === liten(meg.epost);
+  const erAdmin = (alle, meg, { faste, domene }) => { const a = alle.filter(p => gyldigAdmin(p, domene)); return a.length ? a.some(p => sammeBruker(p, meg)) : faste.includes(liten(meg.epost)); };
+
+  return { kanAdmin, gyldigAdmin, sammeBruker, erAdmin, SATSER, avvist, godkjente, kontrollert, steg, beregnSak, sakStatus, betaltMed, utbetales, mottaker, mottakerFor, delOpp, aar, aarsvis, iBok, km, ore, valgfriOre, sats, erUtlegg, erTapt, slag, timer, visTimer, beregnTur, beregnListe, tidligere, naa, visInnsendt, visKonto, kontofeil, poststed, postdeler, telefon, saker, bilagsaar, bilag, bilagene, bilagsfil, medDato, ord, status, visKr, visKm, visDato };
 });

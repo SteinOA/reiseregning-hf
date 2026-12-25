@@ -7,9 +7,9 @@
    Reiseregninger/Appdata/nummer/<nummer>.json            én fil per bilagsnummer som er tatt, slettes ikke med listen
    Hver liste har sin egen fil, så to som sender inn samtidig, kan aldri skrive over hverandre. */
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) module.exports = factory();
-  else root.lagLager = factory();
-})(typeof self !== "undefined" ? self : this, function () {
+  if (typeof module === "object" && module.exports) module.exports = factory(require("./beregning.js"));
+  else root.lagLager = factory(root.Beregning);
+})(typeof self !== "undefined" ? self : this, function (B) {
   "use strict";
   const JSONTYPE = "application/json";
   const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -177,7 +177,22 @@
       lagreEgen = (epost, p, id) => endrePersoner(alle => { const i = finnMeg(alle, epost, id, p.navn), ny = { ...(alle[i] || { id: crypto.randomUUID() }), ...p, epost, ...(id ? { bruker: id } : {}), egen: true }; return i < 0 ? [...alle, ny] : alle.with(i, ny); }),
       /* Det kassereren alt har lagt inn om den som er logget inn. Brukes til å fylle ut «Om meg» første gang. */
       omMeg = async (epost, id, navn) => { const alle = await personer(), i = finnMeg(alle, epost, id, navn); return i < 0 ? null : alle[i]; },
-      fjernPersonen = id => endrePersoner(alle => alle.filter(x => x.id !== id));
+      /* Det må alltid være en administrator igjen. */
+      krevAdmin = (foer, etter, domene) => { if (foer.some(p => B.gyldigAdmin(p, domene)) && !etter.some(p => B.gyldigAdmin(p, domene))) throw new Error("Det må alltid være minst én administrator. Gi tilgangen til en annen først."); return etter; },
+      fjernPersonen = (id, domene) => endrePersoner(alle => krevAdmin(alle, alle.filter(x => x.id !== id), domene)),
+      /* Verv og tilgang. Sjekkes mot det som ligger lagret nå, ikke det som står på skjermen. Første gang noen velges, blir den som velger, også stående som administrator. */
+      settRoller = (id, roller, meg, { faste, domene }) => endrePersoner(alle => {
+        if (!B.erAdmin(alle, meg, { faste, domene })) throw new Error("Bare administrator kan gi verv og tilgang.");
+        const p = alle.find(x => x.id === id); if (!p) throw new Error("Personen finnes ikke lenger.");
+        if (roller.includes("Administrator") && !B.kanAdmin(p, domene)) throw new Error(p.navn + " må ha e-postadresse hos Hørselsforbundet for å være administrator. Legg den inn først.");
+        const { rolle, ...rest } = p; let ut = alle.map(x => x.id === id ? { ...rest, roller, kasserer: roller.includes("Kasserer") } : x);
+        if (!alle.some(x => B.gyldigAdmin(x, domene))) {
+          if (B.sammeBruker(p, meg) && !roller.includes("Administrator")) throw new Error("Det må alltid være minst én administrator. Gi tilgangen til en annen først.");
+          const i = ut.findIndex(x => B.sammeBruker(x, meg));
+          if (i < 0) ut.push({ id: crypto.randomUUID(), navn: meg.navn, epost: meg.epost, bruker: meg.id, roller: ["Administrator"] }); else if (!(ut[i].roller || []).includes("Administrator")) ut = ut.with(i, { ...ut[i], roller: [...ut[i].roller || [], "Administrator"] });
+        }
+        return krevAdmin(alle, ut, domene);
+      });
 
     /* Henter inn personer og banktall som er skrevet i Excel. Status og hake endres bare i appen. `excel` på personen husker hva som alt er hentet, så en gammel fil aldri overskriver noe nyere fra appen. */
     const fraExcel = async fil => fil ? fraEndringer(await lesExcel(await hentFil(fil["@microsoft.graph.downloadUrl"])), fil) : 0;
@@ -188,7 +203,7 @@
       const flett = alle => { antall = 0; const ut = [...alle];
         for (const e of nye) {
           let i = ut.findIndex(p => p.id === e.id); if (i < 0) { if (!e.ny) continue; i = ut.push({ id: e.id }) - 1; }
-          const p = ut[i], felt = Object.fromEntries(Object.entries(e.felt).filter(([f, v]) => (p.excel || {})[f] !== v)); if (!Object.keys(felt).length) continue;
+          const p = ut[i], felt = Object.fromEntries(Object.entries(e.felt).filter(([f, v]) => (p.excel || {})[f] !== v && !(f === "epost" && (p.roller || []).includes("Administrator")))) /* adressen til en administrator endres bare i appen */; if (!Object.keys(felt).length) continue;
           ut[i] = { ...p, ...felt, excel: { ...p.excel, ...felt } }; antall++;
         }
         return ut; };
@@ -339,6 +354,6 @@
     const byttPdf = async (id, blob) => graf("PUT", drev + "/items/" + (await pdfFil(id)).id + "/content", { kropp: blob, type: "application/pdf" });
     async function hentPdf(liste) { return hentFil((await pdfFil(liste.pdf.id))["@microsoft.graph.downloadUrl"]); }
 
-    return { hentPdf, byttPdf, turer, tur, medFiler, lagreTur, slettTur, kast, hentTilbake, botte, person, lagrePerson, lister, sendInn, lagOversikt, oversiktAdresser, merkUtbetalt, angreUtbetalt, merkSett, settKontroll, rettBelop, avvis, avstemming, personer, nyttAar, hentFraExcel, lagrePersonen, lagreEgen, omMeg, fjernPersonen, leggTilBilag, slettProver };
+    return { hentPdf, byttPdf, turer, tur, medFiler, lagreTur, slettTur, kast, hentTilbake, botte, person, lagrePerson, lister, sendInn, lagOversikt, oversiktAdresser, merkUtbetalt, angreUtbetalt, merkSett, settKontroll, rettBelop, avvis, avstemming, personer, nyttAar, hentFraExcel, lagrePersonen, settRoller, lagreEgen, omMeg, fjernPersonen, leggTilBilag, slettProver };
   };
 });
