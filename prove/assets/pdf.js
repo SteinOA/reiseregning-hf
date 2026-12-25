@@ -18,7 +18,8 @@
   async function lag(data, bare) {
     const BLAA = hex(data.farge || "#1B4F8F");
     const doc = await PDFDocument.create();
-    doc.setTitle("Bilag " + (bare ? bare.nr : B.bilagene(data)) + " " + data.person.navn); doc.setAuthor(data.person.navn); doc.setLanguage("nb-NO");
+    const samlet = B.bilagene(data); // tomt til kassererens app har gitt nummer
+    doc.setTitle((samlet ? "Bilag " + (bare ? bare.nr : samlet) : "Reiseregning") + " " + data.person.navn); doc.setAuthor(data.person.navn); doc.setLanguage("nb-NO");
     const vanlig = await doc.embedFont(StandardFonts.Helvetica), fet = await doc.embedFont(StandardFonts.HelveticaBold);
     const tillatt = new Set(vanlig.getCharacterSet());
     const rens = t => [...String(t == null ? "" : t).normalize("NFC").replace(/\s+/g, " ")].map(c => tillatt.has(c.codePointAt(0)) ? c : "?").join("");
@@ -64,7 +65,7 @@
     if (data.logo) { const im = await doc.embedJpg(kopi(data.logo)), w = 210, h = w * im.height / im.width; y -= h; side.drawImage(im, { x: M, y, width: w, height: h }); y -= 10; }
     const visesTapt = bare ? B.erTapt(bare) : data.turer.some(B.erTapt);
     tekst(visesTapt ? (bare || data.turer.every(B.erTapt) ? "Tapt arbeidsfortjeneste" : "Reiseregning og tapt arbeidsfortjeneste") : data.turer.every(B.erUtlegg) ? "Utlegg" : !bare && data.turer.some(B.erUtlegg) ? "Reiseregning og utlegg" : "Reiseregning – kjøregodtgjørelse", { str: 18, font: fet, farge: BLAA, luft: 6 });
-    tekst(data.org, { str: 12, farge: GRA }); y -= 2; if (!bare) tekst("Bilag " + B.bilagene(data), { str: 16, font: fet, luft: 6 }); y -= 6;
+    tekst(data.org, { str: 12, farge: GRA }); y -= 2; if (!bare && samlet) tekst("Bilag " + samlet, { str: 16, font: fet, luft: 6 }); y -= 6;
     rad("Navn", data.person.navn);
     rad("Adresse", data.person.adresse + ", " + data.person.poststed);
     if (data.mottaker) { rad("Utbetales til", data.mottaker.navn); rad("Kontonummer", data.mottaker.konto); } else rad("Kontonummer", data.person.konto);
@@ -73,7 +74,7 @@
     for (const t of turer) {
       const b = B.beregnTur(t), n = t.kvitteringer.length, utlegg = B.erUtlegg(t);
       if (y < M + 190) nySide(); else strek();
-      tekst("Bilag " + B.medDato(t.nr, t.avreise) + " – " + B.slag(t) + ": " + t.arrangement, { str: 13, font: fet, farge: BLAA, luft: 6 });
+      tekst((t.nr ? "Bilag " + B.medDato(t.nr, t.avreise) : B.visDato(t.avreise)) + " – " + B.slag(t) + ": " + t.arrangement, { str: 13, font: fet, farge: BLAA, luft: 6 });
       if (utlegg) { rad("Dato", B.visDato(t.avreise)); rad("Formål", t.formal); }
       else {
         rad("Avreise", B.visDato(t.avreise)); rad("Hjemkomst", B.visDato(t.hjemkomst)); rad("Formål", t.formal);
@@ -89,7 +90,7 @@
       if (!utlegg) belop("Kjøring: " + B.visKm(b.km10) + " x " + B.visKr(b.sats.km), B.visKr(b.kjoring));
       if (b.passasjer) belop("Passasjertillegg: " + B.visKm(b.passKm10) + " x " + B.visKr(b.sats.passasjer), B.visKr(b.passasjer));
       for (const [n, v] of b.poster) belop(n === "Bom" ? "Bompenger" : n, B.visKr(v));
-      belop(b.forening ? "Beløp, utbetales ikke" : "Sum bilag " + t.nr, B.visKr(b.forening || b.sum), fet);
+      belop(b.forening ? "Beløp, utbetales ikke" : (t.nr ? "Sum bilag " + t.nr : "Sum"), B.visKr(b.forening || b.sum), fet);
     }
 
     if (!bare) {
@@ -118,7 +119,7 @@
       y -= 4; tekst(`Beløpet på bilag ${turer.find(t => t.id === r.sak).nr} er rettet fra ${B.visKr(B.ore(r.fra))} til ${B.visKr(B.ore(r.til))} av ${r.av} ${B.visDato(r.dato)}. Grunn: ${r.grunn}`, { font: fet, farge: rgb(0.7, 0.07, 0.17) });
     }
 
-    for (const t of turer) for (const [i, k] of t.kvitteringer.entries()) if (k.bytes) await leggVed(doc, fet, k, "Bilag " + t.nr, `${B.visDato(t.avreise)} · kvittering ${i + 1} av ${t.kvitteringer.length}`);
+    for (const t of turer) for (const [i, k] of t.kvitteringer.entries()) if (k.bytes) await leggVed(doc, fet, k, t.nr ? "Bilag " + t.nr : "Kvittering", `${B.visDato(t.avreise)} · kvittering ${i + 1} av ${t.kvitteringer.length}`);
     return doc.save();
   }
 

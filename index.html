@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="assets/icon-192.png?v=2">
 <link rel="apple-touch-icon" href="assets/icon-180.png?v=2">
-<link rel="stylesheet" href="assets/stil.css?v=c0b657a">
+<link rel="stylesheet" href="assets/stil.css?v=69e7455">
 </head>
 <body>
 <svg hidden aria-hidden="true">
@@ -44,6 +44,12 @@
 <section id="veiledning" hidden>
   <h1 tabindex="-1">Hjelp til innlogging</h1>
   <div id="veilPlass"></div>
+</section>
+
+<section id="utenMappe" hidden>
+  <h1 tabindex="-1">Du mangler tilgang</h1>
+  <p>Du er logget inn, men mappen din er ikke klar ennå. Ta kontakt med kassereren, så blir den ordnet.</p>
+  <p class="hint">Kassereren må legge deg til under «Personer» og gi deg tilgang til mappen i SharePoint.</p>
 </section>
 
 <section id="hjem" hidden>
@@ -246,7 +252,7 @@
   <p>Alle bilagene ligger som PDF i mappen for året, ved siden av Excel-arket. Filnavnet begynner med bilagsnummeret som står i arket.</p>
   <details class="kopi" id="tilRevisor"><summary>Send eller last ned arket</summary>
   <div class="field"><label for="revAar">Hvilket år?</label><select id="revAar"></select></div>
-  <p>Hvert år har sitt eget Excel-ark. Det nye arket lages første gang kassereren åpner denne siden, eller noen sender inn, i det nye året. Arket fra i fjor blir liggende på SharePoint, og du kan velge det her.</p>
+  <p>Hvert år har sitt eget Excel-ark. Det nye arket lages første gang kassereren åpner appen i det nye året. Arket fra i fjor blir liggende på SharePoint, og du kan velge det her.</p>
   <h3>Med alle bilagene, til revisor</h3>
   <p>Du får én fil med arket og alle bilagene for året. Revisor har ikke tilgang til appen, men kan trykke på bilagsnummeret i arket, og bilaget åpner seg.</p>
   <div class="knapper"><button type="button" class="btn" id="revLast">Last ned med bilagene</button><button type="button" class="btn" id="revSend">Send med bilagene på e-post</button></div>
@@ -318,19 +324,19 @@
   <p id="sporTekst"></p>
   <div id="sporKnapper"></div>
 </dialog>
-<script src="assets/oppsett.js?v=c0b657a"></script>
-<script src="assets/msal-browser.min.js?v=c0b657a"></script>
-<script src="assets/m365.js?v=c0b657a"></script>
-<script src="assets/beregning.js?v=c0b657a"></script>
-<script src="assets/pdf-lib.min.js?v=c0b657a"></script>
-<script src="assets/pdf.js?v=c0b657a"></script>
-<script src="assets/samleliste.js?v=c0b657a"></script>
-<script src="assets/oversikt.js?v=c0b657a"></script>
-<script src="assets/visning.js?v=c0b657a"></script>
-<script src="assets/epost.js?v=c0b657a"></script>
-<script src="assets/aapenbok.js?v=c0b657a"></script>
-<script src="assets/lager.js?v=c0b657a"></script>
-<script src="assets/zip.js?v=c0b657a"></script>
-<script src="assets/app.js?v=c0b657a"></script>
+<script src="assets/oppsett.js?v=69e7455"></script>
+<script src="assets/msal-browser.min.js?v=69e7455"></script>
+<script src="assets/m365.js?v=69e7455"></script>
+<script src="assets/beregning.js?v=69e7455"></script>
+<script src="assets/pdf-lib.min.js?v=69e7455"></script>
+<script src="assets/pdf.js?v=69e7455"></script>
+<script src="assets/samleliste.js?v=69e7455"></script>
+<script src="assets/oversikt.js?v=69e7455"></script>
+<script src="assets/visning.js?v=69e7455"></script>
+<script src="assets/epost.js?v=69e7455"></script>
+<script src="assets/aapenbok.js?v=69e7455"></script>
+<script src="assets/lager.js?v=69e7455"></script>
+<script src="assets/zip.js?v=69e7455"></script>
+<script src="assets/app.js?v=69e7455"></script>
 </body>
 </html>

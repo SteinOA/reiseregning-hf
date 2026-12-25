@@ -15,12 +15,12 @@
       app && l.endsWith(": " + app) ? knapp(trygg(l.slice(0, -app.length - 2))) : lenke && l.endsWith(": " + lenke) ? `${trygg(l.slice(0, -lenke.length - 2))}: <a href="${trygg(lenke)}">Åpne PDF-en</a>` : trygg(l)).join("<br>\n") + "</div>";
   }
   function lag(liste, org, kasserer, lenke, app, tilKasserer, farge) {
-    const l = [...(tilKasserer ? ["Til kassereren", "", liste.person.navn + " sendte inn " + B.ord(liste.turer).navn + " " + B.visInnsendt(liste) + "."] : ["Hei, " + liste.person.navn + ".", "", "Vi har mottatt " + B.ord(liste.turer).din + " " + B.visInnsendt(liste) + "."]), "Bilagsnummer: " + B.bilagene(liste), ""];
+    const l = [...(tilKasserer ? ["Til kassereren", "", liste.person.navn + " sendte inn " + B.ord(liste.turer).navn + " " + B.visInnsendt(liste) + "."] : ["Hei, " + liste.person.navn + ".", "", "Vi har mottatt " + B.ord(liste.turer).din + " " + B.visInnsendt(liste) + "."]), ...(B.bilagene(liste) ? ["Bilagsnummer: " + B.bilagene(liste)] : []), ""], merke = t => t.nr ? "Bilag " + B.medDato(t.nr, t.avreise) + " – " : "";
     B.saker(liste.turer).forEach(t => {
       const b = B.beregnTur(t);
-      if (B.erTapt(t)) { l.push("Bilag " + B.medDato(t.nr, t.avreise) + " – Tapt arbeidsfortjeneste: " + t.arrangement, "Dato: " + B.visDato(t.avreise), "Formål: " + t.formal, "Timer: " + B.visTimer(t.timer) + " x " + B.visKr(B.ore(t.timelonn)), "Kvitteringer fra arbeidsgiver: " + t.kvitteringer.length, "Sum: " + B.visKr(b.sum), ""); return; }
-      if (B.erUtlegg(t)) { l.push("Bilag " + B.medDato(t.nr, t.avreise) + " – Kvittering: " + t.arrangement, "Dato: " + B.visDato(t.avreise), "Formål: " + t.formal, "Kvitteringer: " + t.kvitteringer.length, b.forening ? B.betaltMed(t) + ": " + B.visKr(b.forening) + " (utbetales ikke)" : "Sum: " + B.visKr(b.sum), ""); return; }
-      l.push("Bilag " + B.medDato(t.nr, t.avreise) + " – Kjøring: " + t.arrangement,
+      if (B.erTapt(t)) { l.push(merke(t) + "Tapt arbeidsfortjeneste: " + t.arrangement, "Dato: " + B.visDato(t.avreise), "Formål: " + t.formal, "Timer: " + B.visTimer(t.timer) + " x " + B.visKr(B.ore(t.timelonn)), "Kvitteringer fra arbeidsgiver: " + t.kvitteringer.length, "Sum: " + B.visKr(b.sum), ""); return; }
+      if (B.erUtlegg(t)) { l.push(merke(t) + "Kvittering: " + t.arrangement, "Dato: " + B.visDato(t.avreise), "Formål: " + t.formal, "Kvitteringer: " + t.kvitteringer.length, b.forening ? B.betaltMed(t) + ": " + B.visKr(b.forening) + " (utbetales ikke)" : "Sum: " + B.visKr(b.sum), ""); return; }
+      l.push(merke(t) + "Kjøring: " + t.arrangement,
         "Dato: " + B.visDato(t.avreise) + (t.hjemkomst !== t.avreise ? " – " + B.visDato(t.hjemkomst) : ""),
         "Formål: " + t.formal,
         "Rute: " + t.fra + " – " + t.til + (t.turRetur ? " – " + t.fra : ""),
@@ -32,7 +32,7 @@
     });
     l.push(...(liste.sum.sum ? ["Totalt å utbetale: " + B.visKr(liste.sum.sum), "Utbetales til " + (liste.mottaker ? liste.mottaker.navn + ", " : "") + (tilKasserer ? "konto som slutter på " + B.mottaker(liste).konto.slice(-5) + "." : "konto " + B.mottaker(liste).konto + ". Stemmer ikke kontonummeret, si fra til kassereren med en gang.")] : ["Ingenting skal utbetales. Dette er bare kvitteringer."]), "",
       lenke ? "Alt som er sendt inn, ligger her: " + lenke : "Alt som er sendt inn, ligger ved som PDF.", ...(app ? ["", (tilKasserer ? "Åpne kassererdelen i appen: " : "Åpne appen: ") + app, ""] : []), ...(tilKasserer ? [] : ["Er noe feil? Ta kontakt med kassereren: " + [kasserer.navn, kasserer.telefon, kasserer.epost].filter(Boolean).join(", ") + ".", "", "Hilsen", org]));
-    return { emne: (tilKasserer ? "Fra " + liste.person.navn + ": bilag " : "Mottatt: bilag ") + B.bilagene(liste) + ", " + B.ord(liste.turer).navn + " " + B.visDato(liste.innsendt) + ", " + (liste.sum.sum ? B.visKr(liste.sum.sum) : "utbetales ikke"), tekst: l.join("\n"), html: somHtml(l, app, lenke, farge), vedlegg: liste.filnavn };
+    return { emne: (tilKasserer ? "Fra " + liste.person.navn + ": " : "Mottatt: ") + (B.bilagene(liste) ? "bilag " + B.bilagene(liste) + ", " : "") + B.ord(liste.turer).navn + " " + B.visDato(liste.innsendt) + ", " + (liste.sum.sum ? B.visKr(liste.sum.sum) : "utbetales ikke"), tekst: l.join("\n"), html: somHtml(l, app, lenke, farge), vedlegg: liste.filnavn };
   }
   /* Varsel til kassereren. Bare beskjed om at noe er kommet, ingen navn, beløp eller vedlegg. Alt annet ser kassereren i appen. */
   function varsel(org, app, farge) {

@@ -1,4 +1,5 @@
 /* Prøvesiden: erstatter assets/m365.js. Ingen innlogging og ingen Microsoft. Alt ligger i minnet i nettleseren og nullstilles når siden lastes på nytt. */
+const under = (alle, s) => [...new Set(alle.filter(k => k.startsWith(s + "/") && k.slice(s.length + 1).includes("/")).map(k => k.slice(s.length + 1).split("/")[0]))].map(name => ({ id: "mappe-" + name, name, folder: {} }));
 const lagMinne = (base, nyAdresse) => {
   const filer = new Map(), dekod = decodeURIComponent, tilId = s => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   const feil = s => Object.assign(new Error("Feil " + s), { status: s }); let teller = 0;
@@ -8,8 +9,8 @@ const lagMinne = (base, nyAdresse) => {
     if (adr === "/me/sendMail") return null;
     const [sti, sp = ""] = adr.split("?"), m = /^\/drives\/PROVE\/items\/(?:ROT:\/(.+?)(?::\/(content|children))?|([\w-]+)(\/content)?)$/.exec(sti); if (!m) throw feil(501);
     if (m[3]) { const s = [...filer.keys()].find(k => tilId(k) === m[3]); if (!s) throw feil(404); if (m[4] && metode === "PUT") { const blob = new Blob([kropp], { type }); legg(s, blob, nyAdresse(s, blob, base)); return post(s); } if (metode === "DELETE") { filer.delete(s); return null; } return post(s); }
-    let s = dekod(m[1]); if (m[2] === "children") return { value: [...filer.keys()].filter(k => k.startsWith(s + "/") && !k.slice(s.length + 1).includes("/")).map(post) };
-    const f = post(s); if (metode === "GET") { if (!f) throw feil(404); return f; } if (metode !== "PUT") throw feil(405);
+    let s = dekod(m[1]); if (m[2] === "children") return { value: [...filer.keys()].filter(k => k.startsWith(s + "/") && !k.slice(s.length + 1).includes("/")).map(post).concat(under([...filer.keys()], s)) };
+    const f = post(s) || (metode === "GET" && [...filer.keys()].some(k => k.startsWith(s + "/")) ? { id: tilId(s), name: s.split("/").pop(), folder: {} } : undefined); if (metode === "GET") { if (!f) throw feil(404); return f; } if (metode !== "PUT") throw feil(405);
     if (hvis && f?.eTag !== hvis) throw feil(412); if (f && /=fail/.test(sp)) throw feil(409);
     if (/=rename/.test(sp)) for (let n = 1; filer.has(s); n++) s = dekod(m[1]).replace(/(\.\w+)$/, ` ${n}$1`);
     const blob = new Blob([kropp], { type }); legg(s, blob, nyAdresse(s, blob, base)); return post(s);
