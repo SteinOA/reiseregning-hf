@@ -652,7 +652,7 @@ $("sendKnapp").onclick = async () => {
 };
 
 /* ===== Kasserer ===== */
-const visKontakt = k => ["kKontakt", "hKontakt"].forEach(id => $(id).replaceChildren(el("strong", { textContent: k.navn }),
+const visKontakt = k => ["hKontakt"].forEach(id => $(id).replaceChildren(el("strong", { textContent: k.navn }),
   ...(k.telefon ? [el("a", { className: "lenke", href: "tel:" + k.telefon.replace(/\s/g, ""), textContent: k.telefon })] : []),
   ...(k.epost ? [el("a", { className: "lenke liten", href: "mailto:" + k.epost, textContent: "Send e-post" })] : [])));
 /* Tilgang: administratorene velges under Personer. Adressene i oppsettet gjelder bare til noen er valgt. Andre blir kasserer når en administrator krysser av for det.
