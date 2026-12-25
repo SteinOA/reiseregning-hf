@@ -116,7 +116,7 @@
       y -= 4; tekst(`Bilag ${t.nr} er IKKE GODKJENT av ${a.av} ${B.visDato(a.dato)} og skal ikke utbetales. Grunn: ${a.grunn}`, { font: fet, farge: rgb(0.7, 0.07, 0.17) });
     }
     for (const r of (data.rettelser || []).filter(r => turer.some(t => t.id === r.sak))) {
-      y -= 4; tekst(`Beløpet på bilag ${turer.find(t => t.id === r.sak).nr} er rettet fra ${B.visKr(B.ore(r.fra))} til ${B.visKr(B.ore(r.til))} av ${r.av} ${B.visDato(r.dato)}. Grunn: ${r.grunn}`, { font: fet, farge: rgb(0.7, 0.07, 0.17) });
+      y -= 4; tekst(`Bilag ${turer.find(t => t.id === r.sak).nr}: ${B.rettetTekst(r)} av ${r.av} ${B.visDato(r.dato)}. Grunn: ${r.grunn}`, { font: fet, farge: rgb(0.7, 0.07, 0.17) });
     }
 
     for (const t of turer) for (const [i, k] of t.kvitteringer.entries()) if (k.bytes) await leggVed(doc, fet, k, t.nr ? "Bilag " + t.nr : "Kvittering", `${B.visDato(t.avreise)} · kvittering ${i + 1} av ${t.kvitteringer.length}`);

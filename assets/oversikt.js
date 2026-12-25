@@ -87,7 +87,7 @@
   const under = (ark, rad, t, farge = BLAA) => { sett(ark, "B" + rad, t, { size: 18, bold: true, color: { argb: farge } }); ark.getRow(rad).height = 28; return rad + 1; };
   const MND = ["Januar", "Februar", "Mars", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Desember"], mnd = l => l.innsendt.slice(0, 4) > B.aar(l) ? 11 : +l.innsendt.slice(5, 7) - 1; // sendt inn etter nyttår: desember
   // Beløp som kassereren har rettet: det gamle beløpet og grunnen står ved formålet.
-  const rettet = (l, t) => (l.foertAv ? `. Ført av ${l.foertAv} for ${l.person.navn}` : "") + (l.rettelser || []).filter(r => r.sak === t.id).map(r => `. Beløpet er rettet fra ${B.visKr(B.ore(r.fra))} til ${B.visKr(B.ore(r.til))} av ${r.av} ${B.visDato(r.dato)}: ${r.grunn}`).join("")
+  const rettet = (l, t) => (l.foertAv ? `. Ført av ${l.foertAv} for ${l.person.navn}` : "") + (l.rettelser || []).filter(r => r.sak === t.id).map(r => `. ${B.rettetTekst(r)} av ${r.av} ${B.visDato(r.dato)}: ${r.grunn}`).join("")
     + (B.avvist(l, t) ? `. IKKE GODKJENT av ${B.avvist(l, t).av} ${B.visDato(B.avvist(l, t).dato)}: ${B.avvist(l, t).grunn}` : "");
   const hos = new Map(folk.flatMap((f, n) => f.lister.map(l => [l.id ?? l, n]))), hvem = l => hos.get(l.id ?? l);
   const personer = folk.map((f, n) => ({ ...f, n }));

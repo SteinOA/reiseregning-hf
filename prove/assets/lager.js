@@ -401,16 +401,16 @@
       }
       throw new Error("Haken ble ikke lagret. Prøv igjen.");
     }
-    /* Kassereren retter beløpet på en kvittering som er lest feil. Det gamle beløpet og grunnen blir stående i listen, så revisor ser hva som er rettet.
+    /* Kassereren retter det som er feil på ett bilag: beløpet på en kvittering, eller kilometer, bom og annet på en kjøring. endringer: { felt: verdi } fra B.rettefelt, eller bare beløpet. Det gamle beløpet og grunnen blir stående i listen, så revisor ser hva som er rettet.
        regn: B.beregnListe, så summen for hele innsendingen blir riktig. */
-    async function rettBelop(id, sak, belop, grunn, dato, av, regn) {
+    async function rettBelop(id, sak, endringer, grunn, dato, av, regn) {
       const navn = innsendt + "/" + id + ".json";
       for (let i = 0; i < 5; i++) {
         const p = await post(navn); if (!p) return null; const l = await lesJson(p), t = l.turer.find(x => x.id === sak);
-        await krevAapent(l); if (!t || t.type !== "utlegg") throw new Error("Bare beløpet på en kvittering kan rettes.");
+        await krevAapent(l); if (!t) return null;
         if (l.utbetalt) throw new Error("Dette er allerede utbetalt. Da kan ikke beløpet rettes.");
-        const turer = l.turer.map(x => x === t ? { ...x, belop } : x);
-        const ny = { ...l, turer, sum: regn(turer.filter(x => !(l.avvist || {})[x.id])), rettelser: [...l.rettelser || [], { sak, fra: t.belop, til: belop, grunn, dato, av }], statuslogg: [...l.statuslogg || [], { dato, hvem: av, sak, status: "Beløp rettet" }] };
+        const { tur, rettet } = B.rett(t, typeof endringer === "string" ? { belop: endringer } : endringer); if (!rettet.length) return l; const turer = l.turer.map(x => x === t ? tur : x);
+        const ny = { ...l, turer, sum: regn(turer.filter(x => !(l.avvist || {})[x.id])), rettelser: [...l.rettelser || [], ...rettet.map(r => ({ sak, ...r, grunn, dato, av }))], statuslogg: [...l.statuslogg || [], { dato, hvem: av, sak, status: "Beløp rettet" }] };
         try { await lagreInnsendt(navn, ny, p.eTag); return ny; } catch (f) { if (f.status !== 412) throw f; }
       }
       throw new Error("Rettelsen ble ikke lagret. Prøv igjen.");

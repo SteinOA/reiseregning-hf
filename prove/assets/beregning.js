@@ -100,6 +100,30 @@
       sum: kjoring + passasjer + bom + parkering + mat + overnatting + annet };
   }
 
+  /* Det kassereren kan rette på ett bilag, felt for felt. enhet: "kr", "km" eller "timer". Summen regnes alltid ut på nytt fra feltene. */
+  function rettefelt(t) {
+    const f = (felt, navn, enhet, verdi = t[felt]) => ({ felt, navn, enhet, verdi: String(verdi ?? "") });
+    if (erTapt(t)) return [f("timer", "Timer", "timer"), f("timelonn", "Kroner per time", "kr")];
+    if (erUtlegg(t)) return [f("belop", "Beløp", "kr")];
+    return [f("km", "Kilometer", "km"), ...(t.passasjerer || []).map((p, i) => f("pass" + i, "Kilometer for " + p.navn, "km", String(p.km || "").trim() || t.km)), f("bom", "Bom", "kr"), f("parkering", "Parkering", "kr"), f("mat", "Mat", "kr"), f("overnatting", "Overnatting", "kr"),
+      ...[1, 2].filter(n => String(t["annet" + n + "hva"] || "").trim()).map(n => f("annet" + n, t["annet" + n + "hva"].trim(), "kr"))];
+  }
+  const maal = (v, enhet) => enhet === "km" ? km(v) : enhet === "timer" ? timer(v) : valgfriOre(v); // null når det ikke er et gyldig tall
+  /* endringer: { felt: ny verdi }. Gir { tur, rettet: [{ hva, enhet, fra, til }] }, bare med det som faktisk er endret. Kaster en feil når noe ikke er gyldig. */
+  function rett(t, endringer) {
+    const felter = rettefelt(t), ny = { ...t }, rettet = [];
+    for (const [navn, v] of Object.entries(endringer)) {
+      const f = felter.find(f => f.felt === navn); if (!f) throw new Error("Dette kan ikke rettes på dette bilaget.");
+      const til = String(v).trim(), m = maal(til, f.enhet); if (m === null) throw new Error(`«${f.navn}» er ikke et gyldig tall.`);
+      if (m === maal(f.verdi, f.enhet)) continue;
+      if (/^pass\d+$/.test(navn)) ny.passasjerer = ny.passasjerer.map((p, i) => "pass" + i === navn ? { ...p, km: til } : p); else ny[navn] = til;
+      rettet.push({ ...(navn === "belop" ? {} : { hva: f.navn, enhet: f.enhet }), fra: f.verdi, til });
+    }
+    beregnTur(ny); return { tur: ny, rettet };
+  }
+  const visMaal = (v, enhet = "kr") => enhet === "km" ? visKm(km(v)) : enhet === "timer" ? visTimer(v) : visKr(valgfriOre(v) || 0);
+  const rettetTekst = r => `${r.hva || "Beløpet"} er rettet fra ${visMaal(r.fra, r.enhet)} til ${visMaal(r.til, r.enhet)}`;
+
   function beregnListe(turer) {
     const sum = { km10: 0, kjoring: 0, passasjer: 0, bom: 0, parkering: 0, mat: 0, overnatting: 0, annet: 0, utlegg: 0, forening: 0, tapt: 0, sum: 0 };
     for (const t of turer) {
@@ -220,5 +244,5 @@
   const sammeBruker = (p, meg) => p.bruker ? p.bruker === meg.id : !!p.epost && liten(p.epost) === liten(meg.epost);
   const erAdmin = (alle, meg, { faste, domene }) => { const a = alle.filter(p => gyldigAdmin(p, domene)); return a.length ? a.some(p => sammeBruker(p, meg)) : faste.includes(liten(meg.epost)); };
 
-  return { kanAdmin, gyldigAdmin, sammeBruker, erAdmin, SATSER, settSatser, frysSats, nySats, utenSats, manglerSats, forrigeSats, bekreftSats, avvist, godkjente, kontrollert, steg, beregnSak, sakStatus, betaltMed, utbetales, mottaker, mottakerFor, mottakerNokkel, delOpp, aar, aarsvis, iBok, km, ore, valgfriOre, sats, erUtlegg, erTapt, slag, timer, visTimer, beregnTur, beregnListe, tidligere, naa, visInnsendt, visKonto, kontofeil, poststed, postdeler, telefon, saker, bilagsaar, settFerdige, medBokaar, laastAv, bilag, bilagene, bilagsfil, medDato, ord, status, visKr, mineSummer, visKm, visDato };
+  return { kanAdmin, gyldigAdmin, sammeBruker, erAdmin, SATSER, settSatser, frysSats, nySats, utenSats, manglerSats, forrigeSats, bekreftSats, avvist, godkjente, kontrollert, steg, beregnSak, sakStatus, betaltMed, utbetales, mottaker, mottakerFor, mottakerNokkel, delOpp, aar, aarsvis, iBok, km, ore, valgfriOre, sats, erUtlegg, erTapt, slag, timer, visTimer, beregnTur, beregnListe, rettefelt, rett, rettetTekst, tidligere, naa, visInnsendt, visKonto, kontofeil, poststed, postdeler, telefon, saker, bilagsaar, settFerdige, medBokaar, laastAv, bilag, bilagene, bilagsfil, medDato, ord, status, visKr, mineSummer, visKm, visDato };
 });

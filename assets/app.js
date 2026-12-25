@@ -147,12 +147,12 @@ function visSendt(l) {
   let nr = 0; // lister uten bilagsnummer har vedlegg 1, 2, 3 …
   B.saker(l.turer).forEach((t, i) => {
     const bilag = B.bilag(l, i), n = t.kvitteringer.length; deler.push(el("h3", { textContent: (hosKasserer && bilag ? B.medDato(bilag, t.avreise) + " · " : ensak ? "" : i + 1 + ". ") + B.slag(t) }), opplysninger(t, true));
-    for (const r of (l.rettelser || []).filter(r => r.sak === t.id)) deler.push(el("p", { className: "rettet", textContent: `Beløpet er rettet fra ${B.visKr(B.ore(r.fra))} til ${B.visKr(B.ore(r.til))} av ${r.av} ${B.visDato(r.dato)}. Grunn: ${r.grunn}` }));
+    for (const r of (l.rettelser || []).filter(r => r.sak === t.id)) deler.push(el("p", { className: "rettet", textContent: `${B.rettetTekst(r)} av ${r.av} ${B.visDato(r.dato)}. Grunn: ${r.grunn}` }));
     const ikke = B.avvist(l, t); if (ikke) deler.push(el("p", { className: "rettet ikke", textContent: `Ikke godkjent av ${ikke.av} ${B.visDato(ikke.dato)}. Skal ikke utbetales. Grunn: ${ikke.grunn}` }));
     // Knappene står over kvitteringsbildet, to i bredden, så kassereren slipper å bla forbi bildet.
     const laast = B.laastAv(l), kass = !laast && !$("kasserer").hidden && erKasserer(), forst = [!laast && l.eier === M365.epost() && tilleggKnapp(l, t), kass && kontrollFelt(l, t)].filter(Boolean);
     if (forst.length) deler.push(el("div", { className: "handlinger" }, ...forst));
-    const rad = [kass && B.erUtlegg(t) && !l.utbetalt && !ikke && rettFelt(l, t), kass && !l.utbetalt && avvisFelt(l, t), ...(ensak ? pdfKnapper() : [])].filter(Boolean); // Rett beløpet, Åpne PDF, Last ned PDF
+    const rad = [kass && !l.utbetalt && !ikke && rettFelt(l, t), kass && !l.utbetalt && avvisFelt(l, t), ...(ensak ? pdfKnapper() : [])].filter(Boolean); // Rett beløpet, Åpne PDF, Last ned PDF
     if (rad.length) deler.push(el("div", { className: "handlinger" }, ...rad));
     t.kvitteringer.forEach((k, j) => {
       if (k.fil && !t.nr) { if (n > 1) deler.push(el("p", { textContent: `Kvittering ${j + 1} av ${n}` })); return deler.push(venter(t.id, k)); } // ikke hentet av kassereren ennå: bildet slik det ble sendt inn
@@ -184,17 +184,28 @@ function kontrollFelt(l, t) {
     el("button", { type: "button", className: "lenke", textContent: "Fjern haken", onclick: async () => { if (await spor("Fjerne haken?", "Bilaget er merket som kontrollert. Det blir notert at haken er fjernet.", "Ja, fjern haken", "Nei, behold", true) === "ja") lagre(false); } }));
   return boks;
 }
-/* Kassereren retter beløpet når det er lest feil av kvitteringen. Det gamle beløpet og grunnen blir stående, så revisor ser hva som er rettet. */
+/* Kassereren retter det som er feil på ett bilag. Hvert bilag har sin egen knapp. På en kjøring rettes kilometer, bom og annet hver for seg, og summen regnes ut på nytt.
+   Det gamle og grunnen blir stående, så revisor ser hva som er rettet. */
 function rettFelt(l, t) {
-  return el("button", { type: "button", className: "btn rett", textContent: "Rett beløpet", onclick: async () => {
-    const belop = el("input", { inputMode: "decimal", ariaLabel: "Riktig beløp i kroner", placeholder: "Riktig beløp i kroner" }), grunn = el("input", { ariaLabel: "Grunnen til rettelsen", placeholder: "Grunn, for eksempel: lest feil på kvitteringen" });
-    const svar = spor("Rette beløpet?", `Nå står det ${B.visKr(B.ore(t.belop))}. Det gamle beløpet og grunnen blir stående, så revisor ser hva som er rettet.\n`, "Lagre rettelsen", "Avbryt"); $("sporTekst").append(belop, grunn);
-    if (await svar !== "ja") return;
-    if (!B.ore(belop.value) || !grunn.value.trim()) return spor("Rettelsen ble ikke lagret", "Skriv både riktig beløp og grunnen.", "OK");
-    if (B.ore(belop.value) === B.ore(t.belop)) return spor("Ingenting å rette", "Beløpet er det samme som før.", "OK");
+  const hva = B.erTapt(t) ? "kravet" : B.erUtlegg(t) ? "beløpet" : "kjøringen", ENHET = { kr: "kroner", km: "km", timer: "timer" };
+  return el("button", { type: "button", className: "btn rett", textContent: "Rett " + hva, onclick: async () => {
+    const felter = B.rettefelt(t).map(f => ({ ...f, inn: el("input", { inputMode: "decimal", autocomplete: "off", maxLength: 12, value: f.verdi, onfocus: e => e.target.select() }) })), grunn = el("input", { autocomplete: "off", maxLength: 300, placeholder: "For eksempel: lest feil på kvitteringen" });
+    const sum = el("p", { className: "nySum" }), feil = el("p", { className: "advarsel" }), verdier = () => Object.fromEntries(felter.map(f => [f.felt, f.inn.value])), tall = x => { const b = B.beregnTur(x); return b.sum || b.forening; };
+    feil.setAttribute("role", "alert"); sum.setAttribute("aria-live", "polite");
+    const regn = () => { try { sum.textContent = "Sum: " + B.visKr(tall(t)) + " → " + B.visKr(tall(B.rett(t, verdier()).tur)); } catch (e) { sum.textContent = e.message; } };
+    const rad = (navn, inn) => el("label", {}, el("span", { textContent: navn }), inn), boks = el("div", { className: "rettboks" }, ...felter.map(f => rad(f.navn.startsWith("Kroner") ? f.navn : `${f.navn} (${ENHET[f.enhet]})`, f.inn)), sum, rad("Grunnen til rettelsen", grunn), feil);
+    // Var passasjeren med hele turen, følger kilometerne med når turen rettes, til de skrives for seg.
+    const hele = felter.filter(f => /^pass/.test(f.felt) && !String(t.passasjerer[f.felt.slice(4)].km || "").trim());
+    boks.oninput = e => { const km = felter.find(f => f.felt === "km"); if (km && e.target === km.inn) hele.forEach(f => { f.inn.value = km.inn.value; }); else if (hele.some(f => f.inn === e.target)) hele.splice(hele.findIndex(f => f.inn === e.target), 1); regn(); }; regn();
+    for (;;) { // er noe feil, åpnes vinduet igjen med det som er skrevet
+      const svar = spor("Rette " + hva + "?", `${t.nr ? "Bilag " + t.nr + ", " : ""}${t.arrangement}. Endre bare det som er feil. Det gamle og grunnen blir stående, så revisor ser hva som er rettet.`, "Lagre rettelsen", "Avbryt"); $("sporTekst").append(boks);
+      if (await svar !== "ja") return;
+      try { feil.textContent = !B.rett(t, verdier()).rettet.length ? "Ingenting er endret ennå." : !grunn.value.trim() ? "Skriv grunnen til rettelsen." : ""; } catch (e) { feil.textContent = e.message; }
+      if (!feil.textContent) break;
+    }
     try {
-      const ny = await Lager.rettBelop(l.id, t.id, belop.value.trim(), grunn.value.trim(), idag(), M365.epost(), B.beregnListe);
-      if (ny) await nyePdfer(ny, l, t.id).catch(f => spor("PDF-en ble ikke oppdatert", "Beløpet er rettet i appen og i Excel, men PDF-en viser fortsatt det gamle beløpet. " + f.message, "OK"));
+      const endret = Object.fromEntries(felter.filter(f => f.inn.value.trim() !== f.verdi.trim()).map(f => [f.felt, f.inn.value])), ny = await Lager.rettBelop(l.id, t.id, endret, grunn.value.trim(), idag(), M365.epost(), B.beregnListe);
+      if (ny) await nyePdfer(ny, l, t.id).catch(f => spor("PDF-en ble ikke oppdatert", "Rettelsen er lagret i appen og i Excel, men PDF-en viser fortsatt det gamle. " + f.message, "OK"));
       Lager.lagOversikt().catch(() => {}); await kasserer(); if (ny) { visSendt(ny); await varsle([ny]); }
     } catch (e) { await spor("Rettelsen ble ikke lagret", e.message, "OK"); }
   } });
