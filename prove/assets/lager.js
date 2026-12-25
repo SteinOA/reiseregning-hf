@@ -130,7 +130,7 @@
        Bilagene legges i årsmappen, den samlede i undermappen Samlet. Ingenting regnes som sendt før listen er lagret. */
     async function sendInn(liste, lag, si = () => {}) {
       const aar = aarFor(liste), navn = innsendt + "/" + liste.id + ".json", hadde = liste.turer.some(t => t.nr);
-      const turer = await medNumre(liste.turer, aar, liste.test), laget = await lag(turer), lastet = [], feilet = async e => { for (const id of lastet) await slettId(id).catch(() => {}); throw e; };
+      const turer = (await medNumre(liste.turer, aar, liste.test)).map(B.frysSats), laget = await lag(turer), lastet = [], feilet = async e => { for (const id of lastet) await slettId(id).catch(() => {}); throw e; };
       // Et avbrutt forsøk kan ha lagt igjen filer med de samme numrene, men andre navn.
       if (hadde) for (const f of await filerI(aar)) if (laget.bilag.some(b => f.name.startsWith(b.nr + " "))) await slettId(f.id);
       let samlet;
@@ -242,6 +242,16 @@
       }
       throw new Error("Beløpet ble ikke lagret. Prøv igjen.");
     }
+    // Kjøresatsene kassereren har lagt inn. Hentes når appen åpnes, og på nytt rett før noe sendes inn.
+    const SATSFIL = "Appdata/satser.json", satser = async () => { const p = await post(SATSFIL), l = p ? await lesJson(p) : []; B.settSatser(l); return l; };
+    async function endreSatser(endre) {
+      for (let i = 0; i < 6; i++) {
+        const p = await post(SATSFIL), ny = endre(p ? await lesJson(p) : []);
+        try { await skrivJson(SATSFIL, ny, p && p.eTag, p ? null : "fail"); B.settSatser(ny); return ny; } catch (e) { if (e.status !== 409 && e.status !== 412) throw e; await vent(200 * i); }
+      }
+      throw new Error("Satsen ble ikke lagret. Prøv igjen.");
+    }
+    const leggSats = (ny, idag, av) => endreSatser(l => B.nySats(l, { ...ny, lagt: idag, av }, idag)), fjernSats = (fra, idag) => endreSatser(l => B.utenSats(l, fra, idag));
     /* Én Excel-bok for hvert år. Årets bok og fjorårets lages på nytt hver gang. Ingenting leses fra dem. Eldre bøker lages bare på nytt når noe i dem ikke er betalt, eller er betalt i år. */
     const BOK = aar => `Reiseregninger og kvitteringer ${bok} ${aar}.xlsx`, iAar = () => dagen().slice(0, 4), aktuelle = () => [iAar(), String(iAar() - 1)];
     const oversiktAdresser = async () => (await Promise.all(aktuelle().map(async aar => ({ aar, adresse: (await post(BOK(aar)))?.webUrl })))).filter(b => b.adresse);
@@ -358,6 +368,6 @@
       return { filer, mangler };
     }
 
-    return { hentPdf, bilagsfiler, byttPdf, turer, tur, medFiler, lagreTur, slettTur, kast, hentTilbake, botte, person, lagrePerson, lister, sendInn, lagOversikt, oversiktAdresser, merkUtbetalt, angreUtbetalt, merkSett, settKontroll, rettBelop, avvis, avstemming, settBank, personer, nyttAar, lagrePersonen, settRoller, lagreEgen, omMeg, fjernPersonen, leggTilBilag, slettProver };
+    return { hentPdf, bilagsfiler, byttPdf, turer, tur, medFiler, lagreTur, slettTur, kast, hentTilbake, botte, person, lagrePerson, lister, sendInn, lagOversikt, oversiktAdresser, merkUtbetalt, angreUtbetalt, merkSett, settKontroll, rettBelop, avvis, avstemming, settBank, satser, leggSats, fjernSats, personer, nyttAar, lagrePersonen, settRoller, lagreEgen, omMeg, fjernPersonen, leggTilBilag, slettProver };
   };
 });

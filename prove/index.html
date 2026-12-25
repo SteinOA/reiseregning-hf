@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="assets/icon-192.png?v=2">
 <link rel="apple-touch-icon" href="assets/icon-180.png?v=2">
-<link rel="stylesheet" href="assets/stil.css?v=871b8ab">
+<link rel="stylesheet" href="assets/stil.css?v=564f7fa">
 </head>
 <body>
 <svg hidden aria-hidden="true">
@@ -65,6 +65,7 @@
   <h2>Spørsmål?</h2>
   <p>Spørsmål om reiseregningen eller utbetalingen? Ta kontakt med kassereren:</p>
   <ul class="kort"><li class="kontakt" id="hKontakt"></li></ul>
+  <p class="provenote">Navnet og telefonnummeret her er oppdiktet. I den vanlige appen står kassereren vår her. Knappen «Kasserer» øverst er åpen for alle på prøvesiden, men i den vanlige appen ser bare kassereren og de som har fått tilgang, den.</p>
   <div id="mittExcel" hidden><h2>Mitt Excel-ark</h2>
     <p>Alt du har sendt inn, med de samme summene som under «Sendt inn». Det du ikke har sendt inn ennå, er ikke med.</p>
     <div class="knapper"><button type="button" class="btn" id="mittLast">Last ned Excel</button><button type="button" class="btn" id="mittSend">Send på e-post</button></div></div>
@@ -209,6 +210,7 @@
 
 <section id="kasserer" hidden>
   <h1 tabindex="-1">Kasserer</h1>
+  <p class="provenote">Kassererdelen er åpen for alle her på prøvesiden. I den vanlige appen er knappen «Kasserer» og alt under den bare synlig for kassereren og dem som har fått tilgang.</p>
   <p>Spørsmål om reiseregningen eller utbetalingen? Ta kontakt:</p>
   <ul class="kort"><li class="kontakt" id="kKontakt"><strong id="kNavn"></strong></li></ul>
   <div id="kassererdel">
@@ -234,7 +236,7 @@
   <p>Står noe som utbetalt ved en feil, trykker du på «Utbetalt» for å angre.</p>
   <div id="innsendte"></div>
   <h2>Kontroll mot banken</h2>
-  <p>Skriv summen av det som er betalt ut fra banken i året. Appen viser om den stemmer med det som er merket som utbetalt.</p>
+  <p>En egen kontroll før arket går til revisor. Skriv hvor mye banken har betalt ut for reiseregninger og utlegg i året, ikke andre utbetalinger. Appen viser om det stemmer med det som er merket som utbetalt.</p>
   <form id="bankSkjema" autocomplete="off" novalidate><div class="field"><label for="bankAar">År</label><select id="bankAar"></select></div><div class="field"><label for="bankSum">Betalt ut fra banken (kr)</label><input id="bankSum" name="bankSum" inputmode="decimal" maxlength="14"></div><button type="submit" class="btn" id="bankLagre">Lagre</button></form>
   <p id="bankSvar" role="status"></p>
   <h2>Excel-arket</h2>
@@ -251,6 +253,12 @@
   <div class="knapper"><button type="button" class="btn" id="revLast">Last ned med bilagene</button><button type="button" class="btn" id="revSend">Send med bilagene på e-post</button></div>
   <h3>Bare arket, uten bilagene</h3>
   <div class="knapper"><button type="button" class="btn" id="excel">Last ned bare arket</button><button type="button" class="btn" id="arkSend">Send bare arket på e-post</button></div></details>
+  <h2>Satser for kjøring</h2>
+  <p id="satsNaa"></p>
+  <ul class="kort" id="satsKommer"></ul>
+  <details id="satsBoks"><summary>Legg inn ny sats</summary>
+  <p>Den nye satsen gjelder bare turer fra og med datoen du velger. Turer før den datoen, og alt som er sendt inn, beholder den gamle satsen.</p>
+  <form id="satsSkjema" autocomplete="off" novalidate><div class="field"><label for="satsFra">Gjelder fra</label><input id="satsFra" name="satsFra" type="date"></div><div class="field"><label for="satsKm">Kroner per km</label><input id="satsKm" name="satsKm" inputmode="decimal" maxlength="6" placeholder="3,50"></div><div class="field"><label for="satsPass">Kroner per km for hver passasjer</label><input id="satsPass" name="satsPass" inputmode="decimal" maxlength="6" placeholder="1,00"></div><button type="submit" class="btn" id="satsLagre">Legg inn</button></form></details>
   <h2>Personer</h2>
   <p>Alle som kan få utbetalt. De står også i Excel-arket. Den som sender inn noe, kommer med av seg selv. Kassereren kan legge til og endre personer. Bare administrator kan fjerne noen og gi verv og tilgang. Dere bør ha to administratorer.</p>
   <p><strong>På prøvesiden er du «Prøve Person» og prøver appen som administrator. I den ferdige appen er du logget inn som deg selv.</strong></p>
@@ -306,19 +314,19 @@
   <p id="sporTekst"></p>
   <div id="sporKnapper"></div>
 </dialog>
-<script src="assets/oppsett.js?v=871b8ab"></script>
+<script src="assets/oppsett.js?v=564f7fa"></script>
 
-<script src="assets/m365.js?v=871b8ab"></script>
-<script src="assets/beregning.js?v=871b8ab"></script>
-<script src="assets/pdf-lib.min.js?v=871b8ab"></script>
-<script src="assets/pdf.js?v=871b8ab"></script>
-<script src="assets/samleliste.js?v=871b8ab"></script>
-<script src="assets/oversikt.js?v=871b8ab"></script>
-<script src="assets/visning.js?v=871b8ab"></script>
-<script src="assets/epost.js?v=871b8ab"></script>
-<script src="assets/aapenbok.js?v=871b8ab"></script>
-<script src="assets/lager.js?v=871b8ab"></script>
-<script src="assets/zip.js?v=871b8ab"></script>
-<script src="assets/app.js?v=871b8ab"></script>
+<script src="assets/m365.js?v=564f7fa"></script>
+<script src="assets/beregning.js?v=564f7fa"></script>
+<script src="assets/pdf-lib.min.js?v=564f7fa"></script>
+<script src="assets/pdf.js?v=564f7fa"></script>
+<script src="assets/samleliste.js?v=564f7fa"></script>
+<script src="assets/oversikt.js?v=564f7fa"></script>
+<script src="assets/visning.js?v=564f7fa"></script>
+<script src="assets/epost.js?v=564f7fa"></script>
+<script src="assets/aapenbok.js?v=564f7fa"></script>
+<script src="assets/lager.js?v=564f7fa"></script>
+<script src="assets/zip.js?v=564f7fa"></script>
+<script src="assets/app.js?v=564f7fa"></script>
 </body>
 </html>

@@ -23,8 +23,25 @@
   const ore = t => tall(t, 2);     // øre
   const valgfriOre = t => String(t || "").trim() === "" ? 0 : ore(t);
 
+  /* Satser kassereren har lagt inn i appen: [{ fra: "2027-07-01", km: 370, passasjer: 100, lagt, av }]. Den nyeste som har begynt å gjelde på turens dato, brukes, og går foran satsene over.
+     En sats kan aldri gjelde fra en dato som er passert. Når en tur sendes inn, lagres satsen på turen (frysSats), så beløpet aldri endrer seg etterpå. */
+  let egneSatser = [];
+  const settSatser = liste => { egneSatser = [...liste || []].sort((a, b) => a.fra.localeCompare(b.fra)); };
   function sats(dato) {
-    return SATSER[String(dato || "").slice(0, 4)] || null;
+    const d = String(dato || ""), egen = egneSatser.filter(s => s.fra <= d).at(-1);
+    return egen ? { km: egen.km, passasjer: egen.passasjer } : SATSER[d.slice(0, 4)] || null;
+  }
+  const satsFor = t => t.sats && Number.isInteger(t.sats.km) && Number.isInteger(t.sats.passasjer) ? t.sats : sats(t.avreise);
+  const frysSats = t => t.type === "utlegg" ? t : { ...t, sats: sats(t.avreise) };
+  function nySats(liste, ny, idag) {
+    if (!/^\d{4}-\d\d-\d\d$/.test(ny.fra || "")) throw new Error("Velg datoen satsen gjelder fra.");
+    if (ny.fra < idag) throw new Error("Datoen er passert. En ny sats kan bare gjelde fra i dag eller senere, så det som er kjørt før, ikke endrer seg.");
+    if (!(ny.km > 0) || !(ny.passasjer >= 0) || ny.passasjer === null) throw new Error("Satsen er ikke gyldig. Skriv for eksempel 3,50.");
+    return [...liste.filter(s => s.fra !== ny.fra), ny].sort((a, b) => a.fra.localeCompare(b.fra));
+  }
+  function utenSats(liste, fra, idag) {
+    if (fra <= idag) throw new Error("Satsen gjelder allerede og kan ikke fjernes. Legg inn en ny sats i stedet.");
+    return liste.filter(s => s.fra !== fra);
   }
 
   /* Et utlegg er en kvittering uten kjøring: { type: "utlegg", belop, arrangement: hva, formal, avreise: dato, kort: "eget" | "forening" | "betalt" | "annet" }.
@@ -52,7 +69,7 @@
       return { km10: 0, passKm10: 0, kjoring: 0, passasjer: 0, bom: 0, parkering: 0, mat: 0, overnatting: 0, annet: 0, poster: [], utlegg: eget, forening: b - eget, sum: eget };
     }
     if (tur.annenKonto === true && (!String(tur.kortEier || "").trim() || kontofeil(tur.kortKonto || ""))) throw new Error("Skriv hvem kontoen tilhører, og riktig kontonummer.");
-    const s = sats(tur.avreise);
+    const s = satsFor(tur);
     if (!s) throw new Error("Satsen for " + String(tur.avreise).slice(0, 4) + " er ikke lagt inn.");
     const lengde = km(tur.km);
     if (!lengde) throw new Error("Kilometer mangler.");
@@ -179,5 +196,5 @@
   const sammeBruker = (p, meg) => p.bruker ? p.bruker === meg.id : !!p.epost && liten(p.epost) === liten(meg.epost);
   const erAdmin = (alle, meg, { faste, domene }) => { const a = alle.filter(p => gyldigAdmin(p, domene)); return a.length ? a.some(p => sammeBruker(p, meg)) : faste.includes(liten(meg.epost)); };
 
-  return { kanAdmin, gyldigAdmin, sammeBruker, erAdmin, SATSER, avvist, godkjente, kontrollert, steg, beregnSak, sakStatus, betaltMed, utbetales, mottaker, mottakerFor, delOpp, aar, aarsvis, iBok, km, ore, valgfriOre, sats, erUtlegg, erTapt, slag, timer, visTimer, beregnTur, beregnListe, tidligere, naa, visInnsendt, visKonto, kontofeil, poststed, postdeler, telefon, saker, bilagsaar, bilag, bilagene, bilagsfil, medDato, ord, status, visKr, mineSummer, visKm, visDato };
+  return { kanAdmin, gyldigAdmin, sammeBruker, erAdmin, SATSER, settSatser, frysSats, nySats, utenSats, avvist, godkjente, kontrollert, steg, beregnSak, sakStatus, betaltMed, utbetales, mottaker, mottakerFor, delOpp, aar, aarsvis, iBok, km, ore, valgfriOre, sats, erUtlegg, erTapt, slag, timer, visTimer, beregnTur, beregnListe, tidligere, naa, visInnsendt, visKonto, kontofeil, poststed, postdeler, telefon, saker, bilagsaar, bilag, bilagene, bilagsfil, medDato, ord, status, visKr, mineSummer, visKm, visDato };
 });
