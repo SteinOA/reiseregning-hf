@@ -20,7 +20,7 @@
 
   /* graf(metode, sti, {kropp,type,hvis}), hentFil(adresse) → Blob, bruker = e-postadressen, og navnet på mappen til den som er logget inn. pdfer(liste, turer) → { samlet, bilag }, tilleggPdf(nr, info, blob, tur) → { pdf, filnavn }, excel(lister, personer, avstemming, år) → bytes, dagen(tidspunkt) → norsk dato */
   return function lagLager({ graf, hentFil, driveId, mappeId, serie, bok, bruker, pdfer, tilleggPdf, gyldig = () => true, test, excel, aapen = null, dagen = t => (t || new Date().toISOString()).slice(0, 10), vent = ms => new Promise(ok => setTimeout(ok, ms)) }) {
-    const drev = "/drives/" + driveId, R = "Regnskap/", FELLES = "Felles/", P = e => "Personer/" + e + "/Appdata/", MIN = P(bruker), kladder = MIN + "kladder", vedlegg = MIN + "kvitteringer", innsendt = R + "Appdata/innsendt";
+    const drev = "/drives/" + driveId, R = "Regnskap/", FELLES = "Felles/", UTE = R + "Utenforstående", erUte = e => /^ute-[\w-]{1,90}$/.test(e || ""), M = e => (erUte(e) ? UTE : "Personer") + "/" + e + "/", P = e => M(e) + "Appdata/", MIN = P(bruker), kladder = MIN + "kladder", vedlegg = MIN + "kvitteringer", innsendt = R + "Appdata/innsendt";
     const sti = s => drev + "/items/" + mappeId + ":/" + s.split("/").map(d => { if (!d || d === "." || d === "..") throw nekt(); return encodeURIComponent(d); }).join("/");
     // Navn og ID-er som står i filene i mappen, kan andre ha endret. De brukes bare når fila faktisk ligger der den skal.
     const MB = 1048576, FORSTOR = MB * 25, MAKSSUM = MB * 150;
@@ -52,7 +52,7 @@
     /* ===== Det den innloggede selv har sendt inn ===== Leses bare fra egen mappe. Er det mottatt hos kassereren, gjelder utgaven i status/. */
     async function mine() {
       const side = await post(MIN + "tilside.json").then(p => p ? lesJson(p) : {}).catch(() => ({})), tilSide = [];
-      const [sendt, status, tillegg, sett] = await Promise.all([mappe(MIN + "sendt").then(l => { const er = p => Object.hasOwn(side, p.name) && side[p.name]?.eTag === p.eTag; tilSide.push(...l.filter(er)); return lesAlle(l.filter(p => !er(p))); }), mappe(MIN + "status").then(lesAlle), mappe(MIN + "tillegg").then(lesAlle), post(MIN + "sett.json").then(p => p ? lesJson(p) : [])]);
+      const [sendt, status, tillegg, sett] = await Promise.all([mappe(MIN + "sendt").then(l => { const er = p => Object.hasOwn(side, p.name) && side[p.name]?.eTag === p.eTag; tilSide.push(...l.filter(er)); return lesAlle(l.filter(p => !er(p))); }), erUte(bruker) ? lister().then(alle => alle.filter(l => l.eier === bruker)) : mappe(MIN + "status").then(lesAlle), mappe(MIN + "tillegg").then(lesAlle), post(MIN + "sett.json").then(p => p ? lesJson(p) : [])]);
       const mottatt = new Map(status.map(x => [x.id, x])), brukt = new Set(status.flatMap(x => x.turer.map(t => t.id)));
       // Er samme tur sendt fra både telefon og PC, teller den én gang, slik kassererens app også gjør det.
       for (const x of sendt.sort((a, b) => a.id.localeCompare(b.id))) if (!mottatt.has(x.id)) { const turer = x.turer.filter(t => !brukt.has(t.id)); if (!turer.length) continue; for (const t of turer) brukt.add(t.id); mottatt.set(x.id, turer.length === x.turer.length ? x : { ...x, turer, sum: B.beregnListe(turer) }); }
@@ -80,7 +80,7 @@
     const slettVedlegg = async (turId, id) => { try { await slettId(finnVedlegg(await filerI(vedlegg), turId, id).id); } catch (e) { if (e.status !== 403) throw e; } };
     // PDF-ene ligger i egen mappe, og hos kassereren i årsmappene og <år>/Samlet.
     const aarene = () => Array.from({ length: +iAar() + 2 - 2025 }, (_, i) => 2025 + i + "");
-    const egneSteder = e => [P(e) + "sendt", ...aarene().map(a => "Personer/" + e + "/Bilag/" + a)], regnskapSteder = () => aarene().flatMap(a => [R + a, R + a + "/Samlet"]);
+    const egneSteder = e => [P(e) + "sendt", ...aarene().map(a => M(e) + "Bilag/" + a)], regnskapSteder = () => aarene().flatMap(a => [R + a, R + a + "/Samlet"]);
     async function pdfFil(id, steder = [...egneSteder(bruker), ...regnskapSteder()]) {
       for (const s of steder) { const p = (await filerI(s)).find(f => f.id === id && /\.pdf$/i.test(f.name)); if (p) return p; }
       throw nekt();
@@ -123,7 +123,8 @@
     }
 
     /* ===== Om meg ===== */
-    const person = async () => { const p = await post(MIN + "person.json"); return p && lesJson(p); };
+    /* Har en ny person overtatt adressen, for eksempel en ny kasserer, gjelder ikke det gamle før personen har fylt ut «Om meg» selv. Ellers kunne penger gått til den forrige. */
+    const person = async () => { const p = await post(MIN + "person.json"); if (!p) return p; const [x, f] = await Promise.all([lesJson(p), forslag()]), g = f?.forrige; return g && g.navn === x.navn && g.konto === x.konto ? null : x; };
     const lagrePerson = async p => { await skrivJson(MIN + "person.json", p); sistMottatt = 0; };
     // Det kassereren alt har lagt inn om den som er logget inn. Fyller ut «Om meg» første gang.
     const forslag = async () => { const p = await post(MIN + "forslag.json"); return p && lesJson(p); };
@@ -221,7 +222,7 @@
           const n = nokkel(e, p, hva); if (p.size > MB) throw new Error(SKADET); henter = n; await hold(); if (mistet) throw mistet; const [o] = await lesAlle([p]); if (!o || typeof o !== "object") throw new Error(SKADET); return o;
         };
         await ferdigeAar(); await satser(); await mapperTilAlle();
-        const folk = (await filerI("Personer")).filter(f => f.folder && gyldigMappe(f.name)).map(f => f.name), fasit = new Map((await lister()).map(l => [l.id, l])), ventende = [];
+        const folk = (await filerI("Personer")).filter(f => f.folder && gyldigMappe(f.name)).map(f => f.name).concat((await filerI(UTE)).filter(f => f.folder && erUte(f.name)).map(f => f.name)), fasit = new Map((await lister()).map(l => [l.id, l])), ventende = [];
         // En skadet fil hos én person skal aldri stoppe de andre. Derfor tas hver person og hver fil for seg.
         const hver = async (e, gjor, p, hva, laaser = () => true) => { try { await gjor(); } catch (x) { if (mistet) throw mistet; rader.push({ hvem: e, tekst: x instanceof SyntaxError ? SKADET : x.message, laaser: laaser(), ...(p ? { fil: p.name, henter: nokkel(e, p, hva), eTag: p.eTag } : {}) }); } };
         const hoyst = (e, l) => { if (l.length > 200) rader.push({ hvem: e, tekst: "Har svært mange nye filer. Resten hentes neste gang.", laaser: true }); return l.slice(0, 200); };
@@ -248,11 +249,12 @@
       } finally { clearInterval(puls); await pust; await slettId(min.id).catch(() => {}); }
       return { nye, rader, feil: rader.map(r => r.hvem + ": " + r.tekst + (r.fil ? " (" + r.fil + ")" : "")) };
     }
-    const gyldigMappe = e => /^[\w.+@-]+$/.test(e || "") && !/^\.+$/.test(e) && gyldig(e), DATO = /^\d{4}-\d\d-\d\d$/, erId = t => typeof t === "string" && /^[\w-]{1,120}$/.test(t) && !(t in {}), ekteDato = d => typeof d === "string" && DATO.test(d) && !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().startsWith(d), tekst = (t, n = 200) => { const s = String(t ?? "").slice(0, n); return s.toWellFormed ? s.toWellFormed() : s; };
+    const gyldigMappe = e => !erUte(e) && /^[\w.+@-]+$/.test(e || "") && !/^\.+$/.test(e) && gyldig(e), DATO = /^\d{4}-\d\d-\d\d$/, erId = t => typeof t === "string" && /^[\w-]{1,120}$/.test(t) && !(t in {}), ekteDato = d => typeof d === "string" && DATO.test(d) && !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().startsWith(d), tekst = (t, n = 200) => { const s = String(t ?? "").slice(0, n); return s.toWellFormed ? s.toWellFormed() : s; };
     const TEKSTER = ["hjemkomst", "arrangement", "formal", "fra", "til", "km", "omkjoring", "bom", "parkering", "mat", "overnatting", "annet1hva", "annet1", "annet2hva", "annet2", "belop", "kort", "kortEier", "kortKonto", "timer", "timelonn"];
     /* Bare feltene skjemaet har. Sats, nummer og PDF kommer aldri fra den som sender inn. */
     const rens = t => ({ id: t.id, ...(t.type === "utlegg" ? { type: "utlegg" } : {}), avreise: t.avreise, ...Object.fromEntries(TEKSTER.filter(f => t[f] !== undefined).map(f => [f, tekst(t[f], 500)])), ...(t.tapt === true ? { tapt: true } : {}), ...(t.annenKonto === true ? { annenKonto: true } : {}), ...(t.type === "utlegg" ? {} : { turRetur: t.turRetur === true }),
       passasjerer: (Array.isArray(t.passasjerer) ? t.passasjerer : []).slice(0, 20).map(p => ({ navn: tekst(p?.navn), km: tekst(p?.km, 20) })), kvitteringer: (Array.isArray(t.kvitteringer) ? t.kvitteringer : []).map(k => ({ navn: tekst(k?.navn), type: k?.type === "image/jpeg" ? "image/jpeg" : "application/pdf", fil: k?.fil })) });
+    const epostadr = t => /^[\w.+-]{1,64}@[\w-]+(\.[\w-]+)+$/.test(t || "") && t.length <= 100 ? t : "";
     async function taImot(e, x, fil, fasit) {
       const id = fil.name.slice(0, -5), liste = Array.isArray(x.turer) ? x.turer : [], kv = liste.flatMap(t => Array.isArray(t?.kvitteringer) ? t.kvitteringer.map(k => k?.fil) : []);
       const dato = d => ekteDato(d) && d >= "2025" && d <= dagen();
@@ -264,7 +266,7 @@
       const sum = B.beregnListe(turene), til = turene.map(B.mottakerFor), mottaker = til[0]; if (til.some(m => B.mottakerNokkel(m) !== B.mottakerNokkel(mottaker)) || !person.navn.trim() || turene.some(t => !t.arrangement?.trim())) throw new Error(SKADET); // én mottaker per innsending
       turene.forEach(t => B.bilagsfil(t, "0")); const brukes = new Set(kv), stort = kv.length ? (await filerI(P(e) + "kvitteringer")).filter(f => brukes.has(f.id)).reduce((n, f) => n + (f.size || 0), 0) : 0; if (stort > MAKSSUM) throw new Error("Kvitteringene er til sammen for store til å hentes.");
       const medBilder = []; for (const t of turene) medBilder.push(await medFiler(t, e));
-      let l = B.medBokaar({ id, innsendt: innsendtDato, klokken: tekst(x.klokken, 5), person, ...(mottaker ? { mottaker } : {}), utbetalt: "", test: test ?? x.test === true, eier: e, epost: e, turer: medBilder.map(t => B.frysSats(t)) }); // er året låst, havner den i året den er sendt inn
+      let l = B.medBokaar({ id, innsendt: innsendtDato, klokken: tekst(x.klokken, 5), person, ...(mottaker ? { mottaker } : {}), utbetalt: "", test: test ?? x.test === true, eier: e, epost: erUte(e) ? epostadr(x.epost) : e, ...(erUte(e) ? { foertAv: tekst(x.foertAv, 100) || "kassereren" } : {}), turer: medBilder.map(t => B.frysSats(t)) }); // er året låst, havner den i året den er sendt inn
       if (new Set(l.turer.map(t => B.bilagsaar(t, l.innsendt))).size > 1) l = { ...l, bokaar: l.innsendt.slice(0, 4) };
       if (B.laastAv(l)) l = { ...l, bokaar: iAar() }; // er også det året låst, havner den i året vi er i nå, ellers kunne den aldri bli betalt
       await pdfer(l, l.turer); // prøves først, så en kvittering som ikke kan leses, ikke bruker opp bilagsnumre
@@ -292,7 +294,7 @@
       const er = alle => alle.findIndex(x => smaa(x.epost) === smaa(e)), naa = await personer(); if (naa[er(naa)]?.merke === p.eTag) return;
       if (er(naa) < 0) { const f = await post(FJERNET); if (f && (await lesJson(f))[smaa(e)] === p.eTag) return; }
       const x = await les(), felt = Object.fromEntries(["navn", "adresse", "poststed", "telefon", "konto"].map(f => [f, tekst(x[f])])); if (!felt.navn) return;
-      await endrePersoner(alle => { const i = er(alle), ny = { ...(alle[i] || { id: crypto.randomUUID() }), ...felt, epost: e, egen: true, merke: p.eTag }; return i < 0 ? [...alle, ny] : alle.with(i, ny); });
+      await endrePersoner(alle => { const i = er(alle), ny = { ...(alle[i] || { id: crypto.randomUUID() }), ...felt, epost: e, egen: true, merke: p.eTag, nyInnehaver: undefined }; return i < 0 ? [...alle, ny] : alle.with(i, ny); });
     }
     /* Alle med gyldig adresse i personlisten får en mappe. Den er stengt for andre enn kassereren til tilgangen er satt i SharePoint. */
     async function mapperTilAlle() {
@@ -317,7 +319,8 @@
     /* PDF-en uten nummer slettes når den med nummer ligger i Bilag, så personen bare har én. Det som ble sendt inn, står fortsatt i sendt/<id>.json, med kvitteringsbildene. */
     async function ryddSendt(e, fasit) {
       const gamle = (await filerI(P(e) + "sendt")).filter(f => /\.pdf$/i.test(f.name) && fasit.get(f.name.slice(0, -4))?.eier === e); if (!gamle.length) return;
-      const status = new Map((await lesAlle((await mappe(P(e) + "status")).filter(p => !(p.size > MB) && gamle.some(f => f.name.slice(0, -4) === p.name.slice(0, -5))))).map(l => [l?.id, l])), nye = new Set((await Promise.all(aarene().map(a => filerI("Personer/" + e + "/Bilag/" + a)))).flat().map(f => f.id));
+      if (erUte(e)) { for (const f of gamle) await slettId(f.id); return; } // den med nummer ligger i regnskapet
+      const status = new Map((await lesAlle((await mappe(P(e) + "status")).filter(p => !(p.size > MB) && gamle.some(f => f.name.slice(0, -4) === p.name.slice(0, -5))))).map(l => [l?.id, l])), nye = new Set((await Promise.all(aarene().map(a => filerI(M(e) + "Bilag/" + a)))).flat().map(f => f.id));
       for (const f of gamle) if (nye.has(status.get(f.name.slice(0, -4))?.pdf?.id)) await slettId(f.id);
     }
     const speilet = new Set(); let speiling = Promise.resolve();
@@ -425,6 +428,27 @@
         try { await lagreInnsendt(navn, ny, p.eTag); return ny; } catch (f) { if (f.status !== 412) throw f; }
       }
       throw new Error("Det ble ikke lagret. Prøv igjen.");
+    }
+    /* Utenforstående har ingen tilgang. Kassereren fører for dem, og alt ligger i Regnskap/Utenforstående/<navn>. Navnet på mappen lages én gang og står i personlisten, så den er den samme selv om navnet eller adressen endres. */
+    async function uteMappe(id) {
+      const alle = await endrePersoner(l => l.map(p => { if (p.id !== id || erUte(p.ute)) return p; const navn = smaa(p.navn).replace(/æ/g, "ae").replace(/ø/g, "o").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "person"; return { ...p, ute: "ute-" + navn + "-" + crypto.randomUUID().slice(0, 8) }; }));
+      const p = alle.find(p => p.id === id); if (!p) throw new Error("Personen finnes ikke lenger."); return p;
+    }
+    /* E-postene om utbetaling. varslet: satt til utbetaling (bare utenforstående). kvittert: betalt (alle). Merkes før den sendes, så to kasserere ikke sender den samme. null når den alt er sendt for samme beløp og dato. v = null: den ble ikke sendt likevel. */
+    async function settVarslet(id, v, paaNytt, felt = "varslet") {
+      const navn = innsendt + "/" + id + ".json";
+      for (let i = 0; i < 5; i++) {
+        const p = await post(navn); if (!p) return null; const { [felt]: foer, ...l } = await lesJson(p); if ((felt === "varslet" ? !l.foertAv : v && !l.utbetalt) || (v && !paaNytt && foer?.sum === v.sum && foer.betalt === v.betalt)) return null;
+        const ny = v ? { ...l, [felt]: v } : l; try { await lagreInnsendt(navn, ny, p.eTag); return ny; } catch (f) { if (f.status !== 412) throw f; }
+      }
+      throw new Error("Det ble ikke lagret. Prøv igjen.");
+    }
+    /* En ny person har overtatt adressen til p. Det som ikke er skrevet på nytt, tømmes, og «Om meg» må fylles ut før noe kan sendes inn. */
+    async function nyInnehaver(p) {
+      const f = await post(P(p.epost) + "person.json"), x = f ? await lesJson(f) : null, gml = (await personer()).find(y => y.id === p.id) || {}, ny = { ...p, nyInnehaver: true };
+      for (const k of ["adresse", "poststed", "telefon", "konto"]) if (ny[k] === gml[k]) ny[k] = "";
+      if (x && gyldigMappe(p.epost)) await skrivJson(P(p.epost) + "forslag.json", { navn: ny.navn, adresse: ny.adresse, poststed: ny.poststed, telefon: ny.telefon, konto: ny.konto, forrige: { navn: x.navn, konto: x.konto } });
+      return lagrePersonen(ny);
     }
     // Beløp fra banken for hvert år, i kroner: { "2026": 1234.5, logg: [...] }. Fylles ut i appen.
     const AVSTEMMING = R + "Appdata/avstemming.json", avstemming = async () => { const p = await post(AVSTEMMING); return p ? lesJson(p) : {}; };
@@ -560,6 +584,6 @@
       return { filer, mangler };
     }
 
-    return { hentPdf, bilagsfiler, byttPdf, turer, tur, medFiler: t => medFiler(t), /* appen leser bare fra egen mappe */ lagreTur, slettTur, kast, hentTilbake, botte, person, lagrePerson, forslag, harMappe, kontakt, lister, mine, sendInn, motta, provIgjen, leggTilSide, lagtTilSide, ferdigSpeilet, lagOversikt, oversiktAdresser, merkUtbetalt, angreUtbetalt, merkSett, settKontroll, rettBelop, avvis, avstemming, settBank, ferdigeAar, gjorFerdig, aapneAar, gjenstaar, satser, leggSats, bekreftSats, fjernSats, personer, nyttAar, lagrePersonen, settRoller, fjernPersonen, leggTilBilag, slettProver };
+    return { hentPdf, bilagsfiler, byttPdf, turer, tur, medFiler: t => medFiler(t), /* appen leser bare fra egen mappe */ lagreTur, slettTur, kast, hentTilbake, botte, person, lagrePerson, forslag, harMappe, kontakt, lister, mine, sendInn, motta, provIgjen, leggTilSide, lagtTilSide, ferdigSpeilet, lagOversikt, oversiktAdresser, merkUtbetalt, angreUtbetalt, merkSett, settKontroll, rettBelop, avvis, uteMappe, settVarslet, nyInnehaver, avstemming, settBank, ferdigeAar, gjorFerdig, aapneAar, gjenstaar, satser, leggSats, bekreftSats, fjernSats, personer, nyttAar, lagrePersonen, settRoller, fjernPersonen, leggTilBilag, slettProver };
   };
 });

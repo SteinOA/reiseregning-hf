@@ -107,7 +107,7 @@
       belop("Totalt å utbetale", B.visKr(s.sum), fet, 13);
     } else if (y < M + 70) nySide();
     y -= 12;
-    tekst("Sendt inn elektronisk av " + data.person.navn + " " + B.visInnsendt({ innsendt: data.dato, klokken: data.klokken }) + ".");
+    tekst((data.foertAv ? "Ført av kassereren (" + data.foertAv + ") for " + data.person.navn : "Sendt inn elektronisk av " + data.person.navn) + " " + B.visInnsendt({ innsendt: data.dato, klokken: data.klokken }) + ".");
     tekst("Innsenderen har bekreftet at opplysningene er riktige.", { farge: GRA });
     if (bare && data.turer.length > 1) tekst("Sendt sammen med bilag " + B.bilagene(data) + ".", { farge: GRA });
     if (!bare) { y -= 10; tekst("Fylles ut av kasserer:  Dato for utbetaling ____________   Signatur ______________________", { farge: GRA }); }

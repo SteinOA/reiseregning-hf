@@ -44,5 +44,15 @@
     const linjer = ["Hei, " + liste.person.navn + ".", "", "Bilag " + t.nr + " er ikke godkjent og blir ikke betalt ut.", "", (B.erTapt(t) ? "Tapt arbeidsfortjeneste: " : B.erUtlegg(t) ? "Kvittering: " : "Kjøring: ") + t.arrangement, "Dato: " + B.visDato(t.avreise), "Beløp: " + B.visKr(B.beregnTur(t).sum || B.beregnTur(t).forening || 0), "", "Grunn:", grunn, "", "Er noe uklart, kan du svare på denne e-posten.", ...(app ? ["", "Åpne appen: " + app] : []), "", "Hilsen", fra || "Kassereren", org];
     return { emne: "Ikke godkjent: bilag " + t.nr, tekst: linjer.join("\n"), html: somHtml(linjer, app, "", farge) };
   }
-  return { lag, varsel, ikkeGodkjent };
+  /* Til en utenforstående som kassereren har ført for, når kravet er kontrollert og satt til utbetaling. Er det utbetalt, blir det kvitteringen til den som sendte inn. Bare slutten av kontonummeret vises. vedlagt: PDF-en ligger ved. */
+  function tilUtbetaling(liste, fra, org, vedlagt, farge) {
+    const linjer = ["Hei, " + liste.person.navn + ".", "", liste.utbetalt ? "Kravet ditt er betalt fra banken " + B.visDato(liste.utbetalt) + ". Det kan ta en dag eller to før pengene er på konto." : "Kravet ditt er kontrollert og satt til utbetaling.", ""];
+    for (const t of B.saker(liste.turer)) {
+      const ikke = B.avvist(liste, t), b = B.beregnTur(t);
+      linjer.push((t.nr ? "Bilag " + t.nr + " – " : "") + (B.erTapt(t) ? "Tapt arbeidsfortjeneste: " : B.erUtlegg(t) ? "Kvittering: " : "Kjøring: ") + t.arrangement, "Dato: " + B.visDato(t.avreise), ikke ? "Ikke godkjent: " + ikke.grunn : b.sum ? "Beløp: " + B.visKr(b.sum) : "Utbetales ikke: " + B.visKr(b.forening || 0), "");
+    }
+    linjer.push((liste.utbetalt ? "Betalt: " : liste.mottaker ? "Sum: " : "Du får: ") + B.visKr(liste.sum.sum), (liste.utbetalt ? "Betalt til " : "Utbetales til ") + (liste.mottaker ? liste.mottaker.navn + ", " : "") + "konto som slutter på " + B.mottaker(liste).konto.replace(/\D/g, "").slice(-5) + ".", "", vedlagt ? "Bilagene ligger ved som PDF." : "Bilagene er for store til å legges ved. Svar på denne e-posten hvis du vil ha dem.", "Er noe feil, svarer du på denne e-posten.", "", "Hilsen", fra || "Kassereren", org);
+    return { emne: (liste.utbetalt ? "Utbetalt: " : "Satt til utbetaling: ") + B.visKr(liste.sum.sum), tekst: linjer.join("\n"), html: somHtml(linjer, "", "", farge) };
+  }
+  return { lag, varsel, ikkeGodkjent, tilUtbetaling };
 });
