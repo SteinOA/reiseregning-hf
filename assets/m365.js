@@ -70,7 +70,7 @@ const M365 = (() => {
       let r;
       try { r = await fetch(sti.startsWith("https://") ? sti : ROT + sti, { method: metode, headers: h, body: kropp === undefined || type ? kropp : JSON.stringify(kropp), cache: "no-store" }); }
       catch { throw new Error("Får ikke kontakt med Microsoft. Sjekk nettet og prøv igjen."); }
-      if ([429, 503, 504].includes(r.status) && forsok < 4) { await vent(1000 * (Number(r.headers.get("Retry-After")) || 2 ** forsok)); continue; }
+      if ([429, 503, ...(sti === "/me/sendMail" ? [] : [504])].includes(r.status) && forsok < 4) /* 504: e-posten kan alt være sendt */ { await vent(1000 * (Number(r.headers.get("Retry-After")) || 2 ** forsok)); continue; }
       if (r.ok) return r.status === 204 || r.status === 202 ? null : r.json();
       const f = await r.json().catch(() => ({})), e = new Error(FEIL[r.status] || "Microsoft svarte med feil " + r.status + (f.error ? " (" + f.error.code + ")" : "") + ".");
       e.status = r.status; throw e;

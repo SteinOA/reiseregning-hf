@@ -111,12 +111,14 @@
   const maal = (v, enhet) => enhet === "km" ? km(v) : enhet === "timer" ? timer(v) : valgfriOre(v); // null når det ikke er et gyldig tall
   /* endringer: { felt: ny verdi }. Gir { tur, rettet: [{ hva, enhet, fra, til }] }, bare med det som faktisk er endret. Kaster en feil når noe ikke er gyldig. */
   function rett(t, endringer) {
-    const felter = rettefelt(t), ny = { ...t }, rettet = [];
+    const felter = rettefelt(t), ny = { ...t }, rettet = [], nyKm = km(String(endringer.km ?? t.km));
     for (const [navn, v] of Object.entries(endringer)) {
       const f = felter.find(f => f.felt === navn); if (!f) throw new Error("Dette kan ikke rettes på dette bilaget.");
       const til = String(v).trim(), m = maal(til, f.enhet); if (m === null) throw new Error(`«${f.navn}» er ikke et gyldig tall.`);
-      if (m === maal(f.verdi, f.enhet)) continue;
-      if (/^pass\d+$/.test(navn)) ny.passasjerer = ny.passasjerer.map((p, i) => "pass" + i === navn ? { ...p, km: til } : p); else ny[navn] = til;
+      const likt = m === maal(f.verdi, f.enhet);
+      // Tomt felt betyr hele turen. Rettes turen mens passasjeren skal beholde sitt, må tallet skrives inn, ellers ville passasjeren fulgt med.
+      if (/^pass\d+$/.test(navn)) ny.passasjerer = ny.passasjerer.map((p, i) => "pass" + i !== navn ? p : { ...p, km: String(p.km || "").trim() || m !== nyKm ? til : p.km }); else if (!likt) ny[navn] = til;
+      if (likt) continue;
       rettet.push({ ...(navn === "belop" ? {} : { hva: f.navn, enhet: f.enhet }), fra: f.verdi, til });
     }
     beregnTur(ny); return { tur: ny, rettet };

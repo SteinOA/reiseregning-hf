@@ -16,7 +16,7 @@ const roller = p => (Array.isArray(p.roller) ? p.roller : p.rolle ? [p.rolle] : 
 const erKassRolle = p => roller(p).includes("Kasserer"), kanSe = () => erKasserer();
 const erMeg = p => (p.epost || "").toLowerCase() === M365.epost();
 /* ===== Føre for en utenforstående ===== Kassereren bruker de vanlige skjemaene, men alt havner i mappen til den utenforstående. Linjen øverst viser hvem det gjelder. */
-let nyttLager, hovedLager, forPerson = null;
+let nyttLager, hovedLager, forPerson = null, senderInn = false;
 const FOR = "forPerson", husk = v => { try { v ? sessionStorage.setItem(FOR, v) : sessionStorage.removeItem(FOR); } catch { /* uten lagring må man bare velge personen på nytt */ } };
 const kanForesFor = p => !!p.id && erKasserer() && !(p.epost && harKonto(p.epost));
 const manglerFor = p => [["adresse", p.adresse], ["postnummer og sted", B.poststed(p.poststed)], ["gyldig kontonummer", p.konto && !B.kontofeil(p.konto)]].filter(([, ok]) => !ok).map(([n]) => n);
@@ -37,19 +37,20 @@ async function fortsettFor() {
 $("forSlutt").onclick = () => { location.hash = "#/kasserer"; };
 /* E-post som går av seg selv fra kassererens egen konto: til utenforstående når alt i innsendingen er kontrollert, og til alle når det er merket som betalt. PDF-en som legges ved, har bare slutten av kontonummeret. */
 const skalVarsles = l => !!l && !!l.sum.sum && (!!l.utbetalt || (!!l.foertAv && B.steg(l) === "betal"));
+// Er adressen til en utenforstående rettet i personlisten, gjelder den nye, også for krav som er ført fra før.
+const medAdresse = async lister => { if (!lister.some(l => l?.foertAv)) return lister; const p = await Lager.personer(); return lister.map(l => l?.foertAv ? { ...l, epost: p.find(x => x.ute === l.eier)?.epost || l.epost } : l); };
 async function varsle(lister, paaNytt) {
   const sendt = [], feil = [], vis = [];
-  for (const l of lister) if (skalVarsles(l)) {
+  for (const l of await medAdresse(lister)) if (skalVarsles(l)) {
     const felt = l.utbetalt ? "kvittert" : "varslet", v = { dato: idag(), av: M365.epost(), til: l.epost, sum: l.sum.sum, ...(l.utbetalt ? { betalt: l.utbetalt } : {}) }; if (!paaNytt && l[felt]?.sum === v.sum && l[felt].betalt === v.betalt) continue;
     const navn = l.person.navn; if (!l.epost) { feil.push(navn + " har ingen e-postadresse. Gi beskjed på en annen måte."); continue; }
     if (!M365.harPost()) { feil.push(navn + " fikk ikke e-post, for kontoen din kan ikke sende fra appen."); continue; }
     let tatt; try {
       tatt = await Lager.settVarslet(l.id, v, paaNytt, felt); if (!tatt) continue;
-      const skjul = k => k && "slutter på " + k.replace(/\D/g, "").slice(-5), delt = { ...l, person: { ...l.person, konto: skjul(l.person.konto) }, ...(l.mottaker ? { mottaker: { ...l.mottaker, konto: skjul(l.mottaker.konto) } } : {}), turer: l.turer.map(t => t.kortKonto ? { ...t, kortKonto: skjul(t.kortKonto) } : t) };
-      const b64 = await somVedlegg(await nyUtgavePdf(delt, l, l.pdf)), e = Epost.tilUtbetaling(l, M365.navn(), OPPSETT.lag, !!b64, OPPSETT.farge);
+      const b64 = await somVedlegg(await nyUtgavePdf(Epost.skjult(l), l, l.pdf)), e = Epost.tilUtbetaling(l, M365.navn(), OPPSETT.lag, !!b64, OPPSETT.farge);
       await M365.graf("POST", "/me/sendMail", { kropp: { saveToSentItems: true, message: { subject: e.emne, body: { contentType: "HTML", content: e.html }, toRecipients: [{ emailAddress: { address: l.epost } }], attachments: b64 ? [{ "@odata.type": "#microsoft.graph.fileAttachment", name: l.filnavn, contentType: "application/pdf", contentBytes: b64 }] : [] } } });
       sendt.push(navn); vis.push({ til: l.epost, e });
-    } catch (x) { if (tatt) await Lager.settVarslet(l.id, null, false, felt).catch(() => {}); feil.push(`E-posten til ${navn} ble ikke sendt. Åpne bilaget og trykk «Send e-posten». ${x.message}`); }
+    } catch (x) { if (tatt) await Lager.settVarslet(l.id, null, false, felt).catch(() => {}); feil.push(`E-posten til ${navn} ble ikke sendt. Falt nettet ut, ser du i «Sendte elementer» i Outlook om den likevel gikk. Åpne ellers bilaget og trykk «Send e-posten». ${x.message}`); }
   }
   // Listen og detaljene ble tegnet før e-posten gikk. Uten dette står det «ikke sendt», og da kunne den blitt sendt to ganger.
   if (sendt.length && !$("kasserer").hidden) {
@@ -69,6 +70,7 @@ $("nyTapt").hidden = !OPPSETT.tapt; for (const id in OPPSETT.tekster || {}) $(id
 /* ===== Sider (egen adresse per side, så tilbakeknappen på mobilen virker) ===== */
 async function vis() {
   const h = location.hash || "#/";
+  if (senderInn && h !== sisteHash) { history.replaceState(null, "", sisteHash); return; } // midt i en innsending kan man ikke bytte side eller person
   if (endret && h !== sisteHash) {
     history.replaceState(null, "", sisteHash); // bli i skjemaet til spørsmålet er besvart
     const svar = await spor("Vil du lagre " + (/\/ny(\?|$)/.test(sisteHash) ? "det du har skrevet?" : "endringen?"), "", "Lagre", "Ikke lagre");
@@ -98,7 +100,7 @@ async function vis() {
   if (navn === "hjem") { visUtbetalt(mineSendte); mineSendte = []; }
 }
 // Siden man kommer fra, byttes ut. Tilbakeknappen går da ikke til et skjema som alt er lagret eller slettet.
-const gaTil = (h, melding = "", angre = null) => { nesteMelding = melding; nesteAngre = angre; if ((location.hash || "#/") === h) vis(); else location.replace(h); };
+const gaTil = (h, melding = "", angre = null) => { senderInn = false; nesteMelding = melding; nesteAngre = angre; if ((location.hash || "#/") === h) vis(); else location.replace(h); };
 /* Spørsmål i appens eget vindu. Gir "ja", "nei" eller null når man lukker uten å velge. */
 let svarPaa = null;
 function spor(tittel, tekst, ja, nei, farlig) {
@@ -140,7 +142,7 @@ function visSendt(l) {
     el("button", { type: "button", className: "btn", textContent: "Last ned PDF", onclick: async e => { const k = e.currentTarget; k.disabled = true; try { lastNed(new Blob([await hentPdf()], { type: "application/pdf" }), l.filnavn || "Reiseregning.pdf"); } catch (f) { await spor("PDF-en ble ikke lastet ned", f.message, "OK"); } finally { k.disabled = false; } } })], ensak = B.saker(l.turer).length === 1;
   if (!hosKasserer && B.bilagene(l)) deler.push(el("p", { className: "hint", textContent: "Nummer hos kassereren: " + B.bilagene(l) }));
   const mld = l.utbetalt ? l.kvittert : l.varslet, hvaMld = l.utbetalt ? "Kvittering på e-post" : "E-post om utbetaling";
-  if (hosKasserer && skalVarsles(l) && erKasserer() && l.epost) deler.push(el("p", { className: "hint", textContent: mld ? `${hvaMld} er sendt til ${mld.til} ${B.visDato(mld.dato)}.` : `${hvaMld} er ikke sendt til ${l.epost}.` }), el("div", { className: "handlinger" }, el("button", { type: "button", className: "btn", textContent: mld ? "Send e-posten på nytt" : "Send e-posten", onclick: async e => { e.currentTarget.disabled = true; const t = await varsle([l], true); await kasserer(true); const ny = (await Lager.lister()).find(x => x.id === l.id); if (ny) visSendt(ny); meld(t); } })));
+  if (hosKasserer && skalVarsles(l) && erKasserer() && !B.laastAv(l) && (l.epost || l.foertAv)) deler.push(el("p", { className: "hint", textContent: mld ? `${hvaMld} er sendt til ${mld.til} ${B.visDato(mld.dato)}.` : `${hvaMld} er ikke sendt${l.epost ? " til " + l.epost : ""}.` }), el("div", { className: "handlinger" }, el("button", { type: "button", className: "btn", textContent: mld ? "Send e-posten på nytt" : "Send e-posten", onclick: async e => { e.currentTarget.disabled = true; const t = await varsle([l], true); await kasserer(true); const ny = (await Lager.lister()).find(x => x.id === l.id); if (ny) visSendt(ny); meld(t); } })));
   if (!ensak) deler.push(el("div", { className: "handlinger" }, ...pdfKnapper())); // flere bilag: PDF-knappene øverst
   if (B.laastAv(l) && !$("kasserer").hidden) deler.push(el("p", { className: "hint", textContent: `Regnskapet for ${B.laastAv(l)} er ferdig og låst, så dette kan ikke endres.` }));
   const venter = (sak, k) => ({ navn: k.navn, type: k.type, hent: async () => (await Lager.medFiler({ id: sak, kvitteringer: [{ ...k }] })).kvitteringer[0].blob });
@@ -204,7 +206,7 @@ function rettFelt(l, t) {
       if (!feil.textContent) break;
     }
     try {
-      const endret = Object.fromEntries(felter.filter(f => f.inn.value.trim() !== f.verdi.trim()).map(f => [f.felt, f.inn.value])), ny = await Lager.rettBelop(l.id, t.id, endret, grunn.value.trim(), idag(), M365.epost(), B.beregnListe);
+      const endret = Object.fromEntries(felter.filter(f => /^pass/.test(f.felt) || f.inn.value.trim() !== f.verdi.trim()).map(f => [f.felt, f.inn.value])), ny = await Lager.rettBelop(l.id, t.id, endret, grunn.value.trim(), idag(), M365.epost(), B.beregnListe);
       if (ny) await nyePdfer(ny, l, t.id).catch(f => spor("PDF-en ble ikke oppdatert", "Rettelsen er lagret i appen og i Excel, men PDF-en viser fortsatt det gamle. " + f.message, "OK"));
       Lager.lagOversikt().catch(() => {}); await kasserer(); if (ny) { visSendt(ny); await varsle([ny]); }
     } catch (e) { await spor("Rettelsen ble ikke lagret", e.message, "OK"); }
@@ -242,7 +244,7 @@ async function nyUtgavePdf(ny, gammel, ref, id) {
   const logo = await bytes(await (await fetch(OPPSETT.logo.fil)).blob()), D = PDFLib.PDFDocument;
   const data = l => ({ org: OPPSETT.lag, test: l.test, person: l.person, mottaker: l.mottaker, foertAv: l.foertAv, turer: l.turer, logo, dato: l.innsendt, klokken: l.klokken, rettelser: l.rettelser, avvist: l.avvist });
   const finn = l => id && l.turer.find(t => t.id === id), gml = await D.load(await (await Lager.hentPdf({ pdf: ref })).arrayBuffer());
-  const forside = (await D.load(await ReisePdf.lag(data(gammel), finn(gammel)))).getPageCount(), doc = await D.load(await ReisePdf.lag(data(ny), finn(ny)));
+  const forside = Number(/^forside (\d+)$/.exec(gml.getSubject() || "")?.[1]) || (await D.load(await ReisePdf.lag(data(gammel), finn(gammel)))).getPageCount(), doc = await D.load(await ReisePdf.lag(data(ny), finn(ny)));
   for (const p of await doc.copyPages(gml, gml.getPageIndices().slice(forside))) doc.addPage(p);
   return new Blob([await doc.save()], { type: "application/pdf" });
 }
@@ -638,24 +640,24 @@ async function sendKvittering(liste, pdf) {
   return feil;
 }
 $("sendKnapp").onclick = async () => {
-  $("sendKnapp").disabled = true; meld("Sender inn. Ikke lukk siden …"); clearTimeout(meldTid); const ute = forPerson;
+  $("sendKnapp").disabled = true; meld("Sender inn. Ikke lukk siden …"); clearTimeout(meldTid); const ute = forPerson, lager = Lager; senderInn = true;
   try {
-    const person = await Lager.person(), turer = await Promise.all(B.saker((await Lager.turer()).filter(t => visteIder.includes(t.id))).map(Lager.medFiler));
+    const person = await lager.person(), turer = await Promise.all(B.saker((await lager.turer()).filter(t => visteIder.includes(t.id))).map(lager.medFiler));
     if (!turer.length) return gaTil("#/", "Alt er allerede sendt inn.");
     // Satsene hentes på nytt. Er de endret siden siden ble vist, får den som sender inn, se den nye summen først.
-    const foer = B.beregnListe(turer).sum; await Promise.all([Lager.satser(), Lager.ferdigeAar()]); if (B.beregnListe(turer).sum !== foer) { await visSend(); return meld("Kjøresatsen er endret. Se over den nye summen, og send inn på nytt.", true); }
+    const foer = B.beregnListe(turer).sum; await Promise.all([lager.satser(), lager.ferdigeAar()]); if (B.beregnListe(turer).sum !== foer) { await visSend(); return meld("Kjøresatsen er endret. Se over den nye summen, og send inn på nytt.", true); }
     const { dato, klokken } = B.naa(), lister = [], feil = []; let stopp;
     // Er det kvitteringer fra i fjor som ikke skal utbetales, og noe skal betales ut i år, blir det én innsending for hvert år. Da havner alt i riktig mappe og Excel-bok.
     // Er et annet bankkort brukt, blir det en egen innsending, så pengene går til kortets eier.
     for (const { turer: del, mottaker } of B.delOpp(turer, dato)) try {
-      let pdf; const liste = await Lager.sendInn({ id: Date.now() + "-" + crypto.randomUUID(), innsendt: dato, klokken, person, ...(mottaker ? { mottaker } : {}), sum: B.beregnListe(del), utbetalt: "", test: OPPSETT.test, epost: ute ? ute.epost || "" : M365.epost(), ...(ute ? { foertAv: M365.epost() } : {}), turer: del },
+      let pdf; const liste = await lager.sendInn({ id: Date.now() + "-" + crypto.randomUUID(), innsendt: dato, klokken, person, ...(mottaker ? { mottaker } : {}), sum: B.beregnListe(del), utbetalt: "", test: OPPSETT.test, epost: ute ? ute.epost || "" : M365.epost(), ...(ute ? { foertAv: M365.epost() } : {}), turer: del },
         async del => { const p = await lagPdfer(person, del, dato, klokken, mottaker, ute ? M365.epost() : ""); pdf = p.samlet.pdf; return p; });
       lister.push(liste); // Herfra er den sendt inn. Feil under skal ikke se ut som om innsendingen gikk galt.
       if (!ute && M365.harPost()) feil.push(...await sendKvittering(liste, pdf).catch(() => ["E-postkvitteringen ble ikke sendt. Du finner PDF-en under «Sendt inn»."]));
     } catch (e) { stopp = e; break; }
     if (!lister.length) throw stopp;
     if (ute) { // kassereren har ført det selv, så det får bilagsnummer med en gang
-      const m = await Lager.motta({ tving: true }).catch(e => ({ feil: [e.message] })); if (m.nye) Lager.lagOversikt().catch(() => {}); if (stopp) await spor("Bare en del ble ført", "Resten ligger fortsatt lagret for " + ute.navn + ". " + stopp.message, "OK");
+      const m = await lager.motta({ tving: true }).catch(e => ({ feil: [e.message] })); if (m.nye) lager.lagOversikt().catch(() => {}); if (stopp) await spor("Bare en del ble ført", "Resten ligger fortsatt lagret for " + ute.navn + ". " + stopp.message, "OK");
       return gaTil("#/kasserer", m.feil?.length ? "Ført for " + ute.navn + ", men ikke alt fikk nummer ennå." : "Ført for " + ute.navn + ". Det ligger under «Til kontroll».");
     }
     if (!M365.harPost()) feil.push("Vil du ha kvittering, finner du PDF-en under «Sendt inn».");
@@ -663,7 +665,7 @@ $("sendKnapp").onclick = async () => {
     const sendt = lister.flatMap(l => l.turer), sum = lister.filter(l => !l.mottaker).reduce((s, l) => s + l.sum.sum, 0), andre = lister.filter(l => l.mottaker && l.sum.sum).map(l => B.visKr(l.sum.sum) + " utbetales til " + l.mottaker.navn + ".").join(" ");
     gaTil("#/");
     await spor(stopp ? "Bare en del er sendt inn." : B.ord(sendt).sendt, `Sendt inn ${B.visInnsendt(lister[0])}. ${sum ? "Sum: " + B.visKr(sum) + ". Kassereren kontrollerer og betaler ut." : andre ? "" : "Ingenting skal utbetales."} ${andre} ${feil.length ? [...new Set(feil)].join(" ") : "Du får en kvittering på e-post."}`, "Ferdig");
-  } catch (e) { meld("Kunne ikke sende inn: " + e.message, true); } finally { $("sendKnapp").disabled = false; }
+  } catch (e) { meld("Kunne ikke sende inn: " + e.message, true); } finally { senderInn = false; $("sendKnapp").disabled = false; }
 };
 
 /* ===== Kasserer ===== */

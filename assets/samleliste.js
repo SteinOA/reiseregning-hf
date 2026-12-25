@@ -21,7 +21,7 @@
     for (const l of [...lister].sort((a, b) => b.innsendt.localeCompare(a.innsendt) || (b.klokken || "").localeCompare(a.klokken || ""))) {
       let p = (l.eier && ut.find(p => p.ute === l.eier)) || ut.find(p => l.eier && p.lister.some(x => x.eier === l.eier)) || ut.find(p => p.epost && n(p.epost) === n(l.epost)) || (!l.eier && ut.find(p => n(p.navn) === n(l.person.navn) && !(p.epost && l.epost)));
       if (!p) ut.push(p = { ...l.person, epost: l.epost || "", lister: [] });
-      if (!p.lister.length) for (const f of ["konto", "telefon", "adresse", "poststed"]) p[f] = p.nyInnehaver ? p[f] || "" : (p.egen && p[f]) || l.person[f] || p[f];
+      if (!p.lister.length) for (const f of ["konto", "telefon", "adresse", "poststed"]) p[f] = p.nyInnehaver ? p[f] || "" : ((p.egen || p.ute) && p[f]) || l.person[f] || p[f]; // egen og ute: det som står i listen, gjelder foran gamle krav
       p.lister.push(l);
     }
     return ut.sort((a, b) => a.navn.localeCompare(b.navn, "nb"));

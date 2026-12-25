@@ -54,5 +54,10 @@
     linjer.push((liste.utbetalt ? "Betalt: " : liste.mottaker ? "Sum: " : "Du får: ") + B.visKr(liste.sum.sum), (liste.utbetalt ? "Betalt til " : "Utbetales til ") + (liste.mottaker ? liste.mottaker.navn + ", " : "") + "konto som slutter på " + B.mottaker(liste).konto.replace(/\D/g, "").slice(-5) + ".", "", vedlagt ? "Bilagene ligger ved som PDF." : "Bilagene er for store til å legges ved. Svar på denne e-posten hvis du vil ha dem.", "Er noe feil, svarer du på denne e-posten.", "", "Hilsen", fra || "Kassereren", org);
     return { emne: (liste.utbetalt ? "Utbetalt: " : "Satt til utbetaling: ") + B.visKr(liste.sum.sum), tekst: linjer.join("\n"), html: somHtml(linjer, "", "", farge) };
   }
-  return { lag, varsel, ikkeGodkjent, tilUtbetaling };
+  /* Innsendingen slik den kan sendes på e-post: bare slutten av kontonumrene. turer[].kortKonto skrives aldri ut i PDF-en og må være gyldig for at summen kan regnes ut. */
+  function skjult(l) {
+    const s = k => k && "slutter på " + String(k).replace(/\D/g, "").slice(-5);
+    return { ...l, person: { ...l.person, konto: s(l.person.konto) }, ...(l.mottaker ? { mottaker: { ...l.mottaker, konto: s(l.mottaker.konto) } } : {}) };
+  }
+  return { lag, varsel, ikkeGodkjent, tilUtbetaling, skjult };
 });

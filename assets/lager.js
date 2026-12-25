@@ -124,7 +124,7 @@
 
     /* ===== Om meg ===== */
     /* Har en ny person overtatt adressen, for eksempel en ny kasserer, gjelder ikke det gamle før personen har fylt ut «Om meg» selv. Ellers kunne penger gått til den forrige. */
-    const person = async () => { const p = await post(MIN + "person.json"); if (!p) return p; const [x, f] = await Promise.all([lesJson(p), forslag()]), g = f?.forrige; return g && g.navn === x.navn && g.konto === x.konto ? null : x; };
+    const person = async () => { const p = await post(MIN + "person.json"); if (!p) return p; const [x, f] = await Promise.all([lesJson(p), forslag()]); return f?.forrige && f.forrige === p.eTag ? null : x; };
     const lagrePerson = async p => { await skrivJson(MIN + "person.json", p); sistMottatt = 0; };
     // Det kassereren alt har lagt inn om den som er logget inn. Fyller ut «Om meg» første gang.
     const forslag = async () => { const p = await post(MIN + "forslag.json"); return p && lesJson(p); };
@@ -343,8 +343,8 @@
     }
     const lagrePersonen = p => endrePersoner(alle => { const annen = smaa(p.epost) && alle.find(x => x.id !== p.id && smaa(x.epost) === smaa(p.epost)); 
       // Personen sto i listen uten adresse, og har siden fylt ut «Om meg» selv. Er navnet likt, er det samme person, og de to slås sammen.
-      const foer = alle.find(x => x.id === p.id); if (annen?.egen && foer && !foer.epost && smaa(annen.navn) === smaa(p.navn)) return alle.filter(x => x !== annen).map(x => x === foer ? { ...p, ...Object.fromEntries(["navn", "adresse", "poststed", "telefon", "konto"].filter(f => annen[f]).map(f => [f, annen[f]])), epost: annen.epost, egen: true, merke: annen.merke, ...(foer.roller || annen.roller ? { roller: [...new Set([...foer.roller || [], ...annen.roller || []])] } : {}), ...(annen.bruker ? { bruker: annen.bruker } : {}) } : x);
-      if (annen) throw new Error(annen.navn + " har allerede denne e-postadressen." + (annen.egen && foer && !foer.epost ? " Er det samme person, skriver du navnet helt likt og lagrer på nytt." : "")); return alle.some(x => x.id === p.id) ? alle.map(x => x.id === p.id ? p : x) : [...alle, p]; }),
+      const foer = alle.find(x => x.id === p.id); if (annen?.egen && foer && !foer.epost && smaa(annen.navn) === smaa(p.navn)) return alle.filter(x => x !== annen).map(x => x === foer ? { ...p, ...Object.fromEntries(["navn", "adresse", "poststed", "telefon", "konto"].filter(f => annen[f]).map(f => [f, annen[f]])), epost: annen.epost, egen: true, merke: annen.merke, ...(foer.ute ? { ute: foer.ute } : {}), ...(foer.roller || annen.roller ? { roller: [...new Set([...foer.roller || [], ...annen.roller || []])] } : {}), ...(annen.bruker ? { bruker: annen.bruker } : {}) } : x);
+      if (annen) throw new Error(annen.navn + " har allerede denne e-postadressen." + (annen.egen && foer && !foer.epost ? " Er det samme person, skriver du navnet helt likt og lagrer på nytt." : "")); return alle.some(x => x.id === p.id) ? alle.map(x => x.id === p.id ? { ...p, ...(x.ute ? { ute: x.ute } : {}) } : x) : [...alle, p]; }), // mappen til en utenforstående følger alltid personen
       /* Det må alltid være en administrator igjen. */
       krevAdmin = (foer, etter, domene) => { if (foer.some(p => B.gyldigAdmin(p, domene)) && !etter.some(p => B.gyldigAdmin(p, domene))) throw new Error("Det må alltid være minst én administrator. Gi tilgangen til en annen først."); return etter; },
       /* Mappen til personen blir liggende. «Om meg»-utgaven som lå der, huskes, så personen ikke kommer tilbake av seg selv neste gang det hentes. */
@@ -438,16 +438,16 @@
     async function settVarslet(id, v, paaNytt, felt = "varslet") {
       const navn = innsendt + "/" + id + ".json";
       for (let i = 0; i < 5; i++) {
-        const p = await post(navn); if (!p) return null; const { [felt]: foer, ...l } = await lesJson(p); if ((felt === "varslet" ? !l.foertAv : v && !l.utbetalt) || (v && !paaNytt && foer?.sum === v.sum && foer.betalt === v.betalt)) return null;
+        const p = await post(navn); if (!p) return null; const { [felt]: foer, ...l } = await lesJson(p); if ((felt === "varslet" ? !l.foertAv : v && !l.utbetalt) || (v && !paaNytt && foer?.sum === v.sum && foer.betalt === v.betalt)) return null; await krevAapent(l);
         const ny = v ? { ...l, [felt]: v } : l; try { await lagreInnsendt(navn, ny, p.eTag); return ny; } catch (f) { if (f.status !== 412) throw f; }
       }
       throw new Error("Det ble ikke lagret. Prøv igjen.");
     }
     /* En ny person har overtatt adressen til p. Det som ikke er skrevet på nytt, tømmes, og «Om meg» må fylles ut før noe kan sendes inn. */
     async function nyInnehaver(p) {
-      const f = await post(P(p.epost) + "person.json"), x = f ? await lesJson(f) : null, gml = (await personer()).find(y => y.id === p.id) || {}, ny = { ...p, nyInnehaver: true };
+      const f = await post(P(p.epost) + "person.json"), gml = (await personer()).find(y => y.id === p.id) || {}, ny = { ...p, nyInnehaver: true, ...(f ? { merke: f.eTag } : {}) }; // merke: det den forrige skrev, hentes ikke inn igjen
       for (const k of ["adresse", "poststed", "telefon", "konto"]) if (ny[k] === gml[k]) ny[k] = "";
-      if (x && gyldigMappe(p.epost)) await skrivJson(P(p.epost) + "forslag.json", { navn: ny.navn, adresse: ny.adresse, poststed: ny.poststed, telefon: ny.telefon, konto: ny.konto, forrige: { navn: x.navn, konto: x.konto } });
+      if (f && gyldigMappe(p.epost)) await skrivJson(P(p.epost) + "forslag.json", { navn: ny.navn, adresse: ny.adresse, poststed: ny.poststed, telefon: ny.telefon, konto: ny.konto, forrige: f.eTag });
       return lagrePersonen(ny);
     }
     // Beløp fra banken for hvert år, i kroner: { "2026": 1234.5, logg: [...] }. Fylles ut i appen.

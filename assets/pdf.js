@@ -119,6 +119,7 @@
       y -= 4; tekst(`Bilag ${turer.find(t => t.id === r.sak).nr}: ${B.rettetTekst(r)} av ${r.av} ${B.visDato(r.dato)}. Grunn: ${r.grunn}`, { font: fet, farge: rgb(0.7, 0.07, 0.17) });
     }
 
+    doc.setSubject("forside " + doc.getPageCount()); // etter en rettelse må appen vite hvor kvitteringene begynner
     for (const t of turer) for (const [i, k] of t.kvitteringer.entries()) if (k.bytes) await leggVed(doc, fet, k, t.nr ? "Bilag " + t.nr : "Kvittering", `${B.visDato(t.avreise)} · kvittering ${i + 1} av ${t.kvitteringer.length}`);
     return doc.save();
   }
