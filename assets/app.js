@@ -637,12 +637,16 @@ async function kasserer(behold) { // behold: innholdet ved siden av blir ståend
 /* Rollen ved navnet: rullegardin for administrator, ellers bare tekst. */
 let visAlleSendt = false; // kassereren ser bare de siste utbetalte til hen ber om alle
 let aapenRolle = null; // gardinen holdes åpen mens man krysser av flere roller
+// Den lukkes med «Ferdig», Esc eller et trykk utenfor.
+const lukkRoller = () => { aapenRolle = null; for (const d of document.querySelectorAll("details.roller[open]")) d.open = false; };
+document.addEventListener("click", e => { if (aapenRolle && !e.target.closest("details.roller")) lukkRoller(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && aapenRolle) lukkRoller(); });
 function rolleFelt(p) {
   const har = roller(p), tekst = har.length ? har.join(", ") : "Ingen rolle";
   if (!p.id || !M365.erKasserer()) return el("span", { className: "rolle", textContent: har.join(", ") });
   // Gardin med avkrysning: én person kan ha flere roller, for eksempel både leder og kasserer.
   const bokser = ROLLER.map(r => el("label", {}, el("input", { type: "checkbox", value: r, checked: har.includes(r) }), " " + r));
-  const gardin = el("details", { className: "roller", open: aapenRolle === p.id, ontoggle: () => { if (gardin.open) aapenRolle = p.id; else if (aapenRolle === p.id) aapenRolle = null; } }, el("summary", { textContent: tekst, ariaLabel: "Roller for " + p.navn + ": " + tekst }), el("div", {}, ...bokser));
+  const gardin = el("details", { className: "roller", open: aapenRolle === p.id, ontoggle: () => { if (!gardin.isConnected) return; if (gardin.open) aapenRolle = p.id; else if (aapenRolle === p.id) aapenRolle = null; } }, el("summary", { textContent: tekst, ariaLabel: "Roller for " + p.navn + ": " + tekst }), el("div", {}, ...bokser, el("button", { type: "button", className: "btn hoved ferdig", textContent: "Ferdig", onclick: () => lukkRoller() })));
   for (const b of bokser) b.firstChild.onchange = () => {
     const nye = ROLLER.filter((r, i) => bokser[i].firstChild.checked), { lister, rolle, ...person } = p;
     lagreFolk(() => Lager.lagrePersonen({ ...person, roller: nye, kasserer: nye.includes("Kasserer") }), nye.length ? p.navn + ": " + nye.join(", ").toLowerCase() + "." : "Rollene til " + p.navn + " er fjernet.");
