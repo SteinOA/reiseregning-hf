@@ -256,7 +256,7 @@
     const BOK = aar => `Reiseregninger og kvitteringer ${bok} ${aar}.xlsx`, iAar = () => dagen().slice(0, 4), aktuelle = () => [iAar(), String(iAar() - 1)];
     const oversiktAdresser = async () => (await Promise.all(aktuelle().map(async aar => ({ aar, adresse: (await post(BOK(aar)))?.webUrl })))).filter(b => b.adresse);
     /* Sant når året har skiftet og den nye boken ikke er laget. */
-    const nyttAar = async () => { const [naa, foer] = aktuelle(); return !await post(BOK(naa)) && !!await post(BOK(foer)); };
+    const nyttAar = async () => { const [naa, foer] = aktuelle(); return !await post(BOK(naa)) && (!!await post(BOK(foer)) || (await lister()).length > 0); }; // også om et helt år er hoppet over
 
     /* Boken er åpen hos noen, så filen kan ikke byttes ut. Da skrives det nye rett inn i den. Bare én skriver om gangen; blir noen borte midt i, slipper neste til etter to minutter. */
     async function skrivIAapen(aar, fil) {
