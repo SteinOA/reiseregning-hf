@@ -9,7 +9,7 @@
   // egen = arket til den som har sendt inn: bare egne saker, ingenting å fylle ut
   // kopi = nedlastet eller sendt på e-post: helt låst, for endringer der kommer aldri inn i appen
   // logo = bytes (JPG), aar = året som summeres, oppdatert = tekst, perPerson = fra Samleliste
-  async function excel(ExcelJS, lister, { lag, logo, aar, oppdatert, perPerson, folk, avstemming = {}, egen = false, kopi = false, tapt = false, farge = "#1B4F8F" }) {
+  async function excel(ExcelJS, lister, { lag, logo, aar, oppdatert, perPerson, folk, avstemming = {}, egen = false, kopi = false, bilag = null, tapt = false, farge = "#1B4F8F" }) {
   const BLAA = "FF" + farge.slice(1).toUpperCase(), LYS = "FFEDF3FB", GRAA = "FF5B6573", STREK = "FFD5DEEA", HVIT = "FFFFFFFF", MORK = "FF1D2733", PETROL = "FF1F7A8C", LILLA = "FF6A4C93", SOL = "FFFFC93C", RUST = "FFB85C1E";
   const lys = c => ({ [BLAA]: LYS, [PETROL]: "FFE6F3F5", [LILLA]: "FFF1ECF7", [RUST]: "FFFBEEE4" })[c];
   const kr = '#,##0.00" kr";-#,##0.00" kr";"–"', km = '#,##0.0;-#,##0.0;"–"', dato = "dd.mm.yyyy", FONT = "Calibri";
@@ -60,7 +60,8 @@
   const baand = (ark, t, farge, size = 22) => { const n = ark.columns.length; ark.mergeCells(2, 2, 2, n); const c = ark.getCell(2, 2); c.value = t; c.fill = fyll(farge); c.font = { name: FONT, size, bold: true, color: { argb: HVIT } }; c.alignment = { vertical: "middle", indent: 1 }; };
   const hake = k => k ? "✓ " + B.visDato(k.dato) : "";
   // Adressen står i en fil i mappen som andre kan endre. Bare lenker til SharePoint blir lenker i boken.
-  const lenke = (t, nr) => t.pdf && /^(https:\/\/[\w.-]+\.sharepoint\.com\/|blob:https?:\/\/)/i.test(t.pdf.adresse || "") ? { text: nr, hyperlink: t.pdf.adresse } : nr;
+  // bilag: til revisor. Da peker lenkene på filene som ligger ved siden av arket, ikke på SharePoint.
+  const lenke = (t, nr) => bilag ? (t.pdf && bilag.has(t.pdf.id) ? { text: nr, hyperlink: "Bilag/" + bilag.get(t.pdf.id) } : nr) : t.pdf && /^(https:\/\/[\w.-]+\.sharepoint\.com\/|blob:https?:\/\/)/i.test(t.pdf.adresse || "") ? { text: nr, hyperlink: t.pdf.adresse } : nr;
 
   /* 1 – det kassereren trenger først */
   const a = bok.addWorksheet("Oversikt", { properties: { tabColor: { argb: BLAA } } }); side(a, "Oversikt", [17, 17, 17, 17, 17, 17], false);
@@ -162,7 +163,7 @@
   /* 2 – alt som er sendt inn, nyeste først */
   const i = bok.addWorksheet("Innsendt"); side(i, "Innsendt", [22, 14, 11, 26, 13, 14, 18, 20, 18, 15, 14], true); hode(i, "Alt som er sendt inn", "Ikke skriv her. Alt kommer fra appen. Nyeste øverst. Bruk pilene i den blå raden til å velge for eksempel bare én person.");
   tabell(i, 5, [["Bilag"], ["Sendt", dato], ["Klokken", null, "midt"], ["Navn"], ["Kjøringer", "0", "midt", 1], [tapt ? "Kvitteringer og krav" : "Kvitteringer", "0", "midt", 1], ["Å betale", kr, "hoyre", 1], ["Utbetales ikke", kr, "hoyre", 1], ["Status", null, "midt"], ["Utbetalt", dato, "midt"], ["Dokument", null, "midt"]],
-    alle.map(l => [B.bilagene(l), d(l.innsendt), l.klokken || "", hvemNavn(l), l.turer.filter(t => !B.erUtlegg(t)).length, l.turer.filter(B.erUtlegg).length, o(l.sum.sum), o(l.sum.forening), B.status(l), d(l.utbetalt), l.pdf && l.pdf.adresse ? { text: "Åpne PDF", hyperlink: l.pdf.adresse } : ""]), { tom: "Ingen har sendt inn ennå.", filter: true });
+    alle.map(l => [B.bilagene(l), d(l.innsendt), l.klokken || "", hvemNavn(l), l.turer.filter(t => !B.erUtlegg(t)).length, l.turer.filter(B.erUtlegg).length, o(l.sum.sum), o(l.sum.forening), B.status(l), d(l.utbetalt), bilag ? "" : l.pdf && l.pdf.adresse ? { text: "Åpne PDF", hyperlink: l.pdf.adresse } : ""]), { tom: "Ingen har sendt inn ennå.", filter: true });
 
   /* 3 og 4 – hver kjøring og hver kvittering for seg, så ingen kolonner står tomme */
   const linjer = alle.flatMap(l => B.saker(l.turer).map((t, n) => ({ l, t, nr: lenke(t, B.bilag(l, n)), senere: (l.tillegg || []).filter(x => x.sak === t.id).map(x => x.nr).join(", "), b: B.beregnSak(l, t) }))).sort((x, y) => y.t.avreise.localeCompare(x.t.avreise)), status = (l, b, t) => B.sakStatus(l, t, b);

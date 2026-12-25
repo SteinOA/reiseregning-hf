@@ -198,7 +198,7 @@ function tilleggKnapp(l, t) {
 }
 /* Ren visning av noe som ikke er sendt inn. Bare «Endre» åpner skjemaet. */
 function visKladd(t) {
-  const filer = t.kvitteringer.map(k => ({ navn: k.navn, type: k.type, hent: async () => (await Lager.medFiler({ kvitteringer: [k] })).kvitteringer[0].blob }));
+  const filer = t.kvitteringer.map(k => ({ navn: k.navn, type: k.type, hent: async () => (await Lager.medFiler({ ...t, kvitteringer: [k] })).kvitteringer[0].blob }));
   const utlegg = B.erUtlegg(t), liste = opplysninger(t);
   // Skjemaet tar plassen til vinduet i historikken, så tilbake derfra går til forsiden.
   visStort(t.arrangement, utlegg ? [...filer, liste] : [liste, ...filer], t.slettet
@@ -744,10 +744,10 @@ async function merkBetalt(valgt) {
     const feil = await Lager.lagOversikt().catch(e => e.message); meld(tekst(feil || "Excel-arket er oppdatert."), n !== valgt.length || !!feil);
   } catch (e) { meld("Ikke alt ble merket: " + e.message, true); } finally { $("betalt").disabled = false; }
 };
-async function lagExcel(lister, register, avstemming, aar = idag().slice(0, 4), egen, kopi) {
+async function lagExcel(lister, register, avstemming, aar = idag().slice(0, 4), egen, kopi, bilag) {
   if (!egen) lister = lister.filter(l => B.iBok(l, aar));
   await hentExcel(); const { dato, klokken } = B.naa(), logo = await bytes(await (await fetch(OPPSETT.logo.fil)).blob());
-  return Oversikt(ExcelJS, lister, { lag: OPPSETT.lag, logo, aar, oppdatert: B.visInnsendt({ innsendt: dato, klokken }), perPerson: Samleliste.perPerson, folk: Samleliste.folk(lister, register), avstemming, egen, kopi, tapt: OPPSETT.tapt, farge: OPPSETT.farge });
+  return Oversikt(ExcelJS, lister, { lag: OPPSETT.lag, logo, aar, oppdatert: B.visInnsendt({ innsendt: dato, klokken }), perPerson: Samleliste.perPerson, folk: Samleliste.folk(lister, register), avstemming, egen, kopi, bilag, tapt: OPPSETT.tapt, farge: OPPSETT.farge });
 }
 async function hentExcel() { if (!window.ExcelJS) await new Promise((ok, feil) => document.head.append(el("script", { src: "assets/exceljs.min.js", onload: ok, onerror: () => feil(new Error("Excel-delen ble ikke lastet.")) }))); }
 /* Excel-arket: kassereren får alt, den som sender inn får bare sitt eget. Kan lastes ned eller sendes fra egen postkasse. */
@@ -756,6 +756,21 @@ async function excelFil(egen) {
   const alle = await Lager.lister(), navn = M365.navn().replace(/\s+/g, " ").trim();
   return { navn: `${egen ? "Reiseregninger og kvitteringer " + navn : "Kopi av reiseregninger og kvitteringer " + OPPSETT.bok + " " + idag().slice(0, 4)} ${idag()}.xlsx`, blob: new Blob([egen ? await lagExcel(alle.filter(l => l.eier === M365.id()), [], {}, undefined, true) : await lagExcel(alle, await Lager.personer(), await Lager.avstemming(), undefined, false, true)], { type: XLSX }) };
 }
+/* Til revisor: Excel-arket og alle bilagene i én fil. Bilagsnummeret i arket er lenke til bilaget. */
+async function revisorFil(aar, underveis) {
+  const lister = (await Lager.lister()).filter(l => B.iBok(l, aar)); if (!lister.length) throw new Error("Ingenting er sendt inn i " + aar + ".");
+  const { filer, mangler } = await Lager.bilagsfiler(lister, underveis), ark = await lagExcel(lister, await Lager.personer(), await Lager.avstemming(), aar, false, true, new Map(filer.map(f => [f.id, f.navn])));
+  const tekst = ["Reiseregninger og kvitteringer, " + OPPSETT.lag + " " + aar, "", "1. Pakk ut hele filen først. Høyreklikk på den og velg «Pakk ut alle».", "2. Åpne Excel-arket.", "3. Trykk på bilagsnummeret i arket for å åpne bilaget.", "", "Bilagene ligger i mappen «Bilag». Hvert bilag heter det samme som bilagsnummeret i arket.",
+    "Er et bilag lagt til senere, står det T1, T2 og så videre bak nummeret.", ...(mangler.length ? ["", "Disse bilagene ble ikke funnet: " + mangler.join(", ")] : [])].join("\r\n");
+  return { antall: filer.length, mangler, navn: `Til revisor ${OPPSETT.bok} ${aar}.zip`, blob: lagZip([{ navn: "Les dette først.txt", bytes: new TextEncoder().encode("\ufeff" + tekst) }, { navn: `Reiseregninger og kvitteringer ${OPPSETT.bok} ${aar}.xlsx`, bytes: new Uint8Array(ark) }, ...filer.map(f => ({ navn: "Bilag/" + f.navn, bytes: f.bytes }))]) };
+}
+const manglerTekst = f => f.mangler.length ? " Disse bilagene ble ikke funnet: " + f.mangler.join(", ") + "." : "";
+const tidligereAar = async () => { const naa = idag().slice(0, 4); return [...new Set((await Lager.lister().catch(() => [])).flatMap(l => [B.aar(l), (l.utbetalt || "").slice(0, 4)]))].filter(a => a && a < naa).sort().reverse(); };
+$("tilRevisor").ontoggle = async () => { if (!$("tilRevisor").open) return; const valgt = $("revAar").value, naa = idag().slice(0, 4); $("revAar").replaceChildren(...[naa, ...await tidligereAar()].map(a => el("option", { value: a, textContent: a }))); if (valgt) $("revAar").value = valgt; };
+$("revLast").onclick = async () => {
+  $("revLast").disabled = true; meld("Henter bilagene …");
+  try { const f = await revisorFil($("revAar").value || idag().slice(0, 4), (n, av) => meld(`Henter bilag ${n + 1} av ${av} …`)); lastNed(f.blob, f.navn); meld(`Filen til revisor er lastet ned, med ${antall(f.antall, "bilag", "bilag")}.${manglerTekst(f)}`, !!f.mangler.length); } catch (e) { meld(e.message, true); } finally { $("revLast").disabled = false; }
+};
 /* Se på arket i appen: samme bok som på SharePoint, men uten nedlasting og uten å åpne eller låse den. */
 async function visArk(aar) {
   $("arkFaner").replaceChildren(); $("arkPlass").textContent = "Henter arket …";
@@ -767,9 +782,14 @@ async function visArk(aar) {
 }
 $("seExcel").onclick = async () => {
   const naa = idag().slice(0, 4); $("arkAar").replaceChildren(el("option", { value: naa, textContent: naa })); $("arkVindu").showModal(); visArk(naa);
-  const aarene = [...new Set((await Lager.lister().catch(() => [])).flatMap(l => [B.aar(l), (l.utbetalt || "").slice(0, 4)]))].filter(a => a && a < naa).sort().reverse();
+  const aarene = await tidligereAar();
   $("arkAar").append(...aarene.map(a => el("option", { value: a, textContent: a }))); $("arkAar").hidden = !aarene.length;
 };
+/* Brede ark: knapper for å bla sidelengs, for rullefeltet ligger helt nederst og er lett å overse. */
+const arkBla = () => { const p = $("arkPlass"), maks = p.scrollWidth - p.clientWidth; $("arkBla").hidden = maks < 2; $("arkVenstre").disabled = p.scrollLeft < 2; $("arkHoyre").disabled = p.scrollLeft > maks - 2; };
+$("arkVenstre").onclick = () => $("arkPlass").scrollBy({ left: -$("arkPlass").clientWidth * .7, behavior: "smooth" });
+$("arkHoyre").onclick = () => $("arkPlass").scrollBy({ left: $("arkPlass").clientWidth * .7, behavior: "smooth" });
+$("arkPlass").addEventListener("scroll", arkBla, { passive: true }); addEventListener("resize", arkBla); new MutationObserver(arkBla).observe($("arkPlass"), { childList: true });
 $("arkAar").onchange = () => visArk($("arkAar").value);
 $("arkLukk").onclick = () => $("arkVindu").close();
 $("arkVindu").addEventListener("close", () => { $("arkFaner").replaceChildren(); $("arkPlass").replaceChildren(); });
@@ -779,18 +799,20 @@ for (const [id, egen] of [["excel", false], ["mittLast", true]]) $(id).onclick =
   try { const f = await excelFil(egen); lastNed(f.blob, f.navn); meld("Excel-arket er lastet ned."); } catch (e) { meld(e.message, true); } finally { $(id).disabled = false; }
 };
 let sendEgen = true;
-for (const [id, egen] of [["excelSend", false], ["mittSend", true]]) $(id).onclick = () => {
-  sendEgen = egen; $("excelTil").value = M365.epost(); $("excelFeil").textContent = ""; $("excelTekst").textContent = egen ? "Arket inneholder det du har sendt inn, og kontonummeret ditt." : "Arket inneholder navn, adresse og kontonummer til alle. Send det bare til noen som skal ha det."; $("excelVindu").showModal();
+for (const [id, egen] of [["revSend", false], ["mittSend", true]]) $(id).onclick = () => {
+  sendEgen = egen; $("excelTittel").textContent = egen ? "Send Excel-arket på e-post" : "Send til revisor på e-post"; if (!egen) $("excelTil").value = ""; else $("excelTil").value = M365.epost(); $("excelFeil").textContent = ""; $("excelTekst").textContent = egen ? "Arket inneholder det du har sendt inn, og kontonummeret ditt." : `Excel-arket og alle bilagene for ${$("revAar").value} sendes i én fil. Den inneholder navn, adresse og kontonummer til alle, så send den bare til revisor.`; $("excelVindu").showModal();
 };
 $("excelAvbryt").onclick = () => $("excelVindu").close();
 $("excelSkjema").onsubmit = async e => {
   e.preventDefault(); const til = $("excelTil").value.trim(); if (!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(til)) { $("excelFeil").textContent = "E-postadressen ser ikke riktig ut."; return; }
   const knapper = $("excelVindu").querySelectorAll("button"); for (const b of knapper) b.disabled = true; $("excelFeil").textContent = "Sender …";
   try {
-    const f = await excelFil(sendEgen); if (f.blob.size > 2_900_000) throw new Error("Arket er for stort for e-post. Last det ned i stedet.");
-    await M365.graf("POST", "/me/sendMail", { kropp: { saveToSentItems: true, message: { subject: f.navn.replace(".xlsx", ""), body: { contentType: "Text", content: `Hei\n\nHer er Excel-arket med reiseregninger og utlegg fra ${OPPSETT.lag}.\n\nHilsen\n${M365.navn()}` },
-      toRecipients: [{ emailAddress: { address: til } }], attachments: [{ "@odata.type": "#microsoft.graph.fileAttachment", name: f.navn, contentType: XLSX, contentBytes: await tilB64(f.blob) }] } } });
-    $("excelVindu").close(); meld("Excel-arket er sendt til " + til + ".");
+    const f = sendEgen ? await excelFil(true) : await revisorFil($("revAar").value || idag().slice(0, 4), (n, av) => { $("excelFeil").textContent = `Henter bilag ${n + 1} av ${av} …`; }); $("excelFeil").textContent = "Sender …";
+    if (f.blob.size > 2_900_000) throw new Error(sendEgen ? "Arket er for stort for e-post. Last det ned i stedet." : "Filen er for stor for e-post. Trykk «Last ned til revisor», og gi den på en minnepenn eller del den fra SharePoint.");
+    if (!sendEgen && f.mangler.length && await spor("Noen bilag mangler", manglerTekst(f).trim() + " Vil du sende likevel?", "Ja, send", "Nei") !== "ja") { $("excelFeil").textContent = "Ikke sendt."; return; }
+    await M365.graf("POST", "/me/sendMail", { kropp: { saveToSentItems: true, message: { subject: f.navn.replace(/\.(xlsx|zip)$/, ""), body: { contentType: "Text", content: `Hei\n\n${sendEgen ? `Her er Excel-arket med reiseregninger og utlegg fra ${OPPSETT.lag}.` : `Her er reiseregninger og utlegg fra ${OPPSETT.lag} for ${$("revAar").value}, med Excel-arket og alle bilagene i én fil. Lagre filen, høyreklikk på den og velg «Pakk ut alle». Trykk på bilagsnummeret i arket for å åpne bilaget.`}\n\nHilsen\n${M365.navn()}` },
+      toRecipients: [{ emailAddress: { address: til } }], attachments: [{ "@odata.type": "#microsoft.graph.fileAttachment", name: f.navn, contentType: f.blob.type, contentBytes: await tilB64(f.blob) }] } } });
+    $("excelVindu").close(); meld((sendEgen ? "Excel-arket" : "Filen til revisor") + " er sendt til " + til + ".");
   } catch (x) { $("excelFeil").textContent = "Ble ikke sendt: " + x.message; } finally { for (const b of knapper) b.disabled = false; }
 };
 $("slettProver").onclick = async () => {
@@ -863,7 +885,7 @@ $("loggUt").onclick = () => M365.loggUt();
   innlogget = true;
   Lager = lagLager({ graf: M365.graf, hentFil: M365.hentFil, driveId: OPPSETT.driveId, mappeId: OPPSETT.mappeId, serie: OPPSETT.serie, bok: OPPSETT.bok, bruker: M365.id(), excel: lagExcel, lesExcel: async fil => { await hentExcel(); return Oversikt.endringer(ExcelJS, await fil.arrayBuffer()); },
     aapen: { ...AapenBok({ graf: M365.graf, hentExcel: async () => { await hentExcel(); return ExcelJS; } }), endringer: bok => Oversikt.endringer(null, null, bok) }, dagen: t => B.naa(t ? new Date(t) : new Date()).dato });
-  $("hvem").textContent = M365.navn() + " (" + M365.epost() + ")"; document.querySelector("nav").hidden = false; $("mittSend").hidden = $("excelSend").hidden = !M365.harPost();
+  $("hvem").textContent = M365.navn() + " (" + M365.epost() + ")"; document.querySelector("nav").hidden = false; $("mittSend").hidden = $("revSend").hidden = !M365.harPost();
   visMeny(); sjekkRolle().catch(() => {});
   addEventListener("hashchange", vis); vis().then(synk);
   document.addEventListener("visibilitychange", () => { if (document.hidden || !kanForlate()) return; M365.forny(); synk();

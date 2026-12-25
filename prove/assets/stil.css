@@ -133,7 +133,7 @@ details.roller .btn.ferdig{width:100%;min-height:44px;margin:4px 0 0}
 #folk .btn.endre{min-height:52px;padding:6px 8px}
 @media(max-width:640px){#folk .rad{flex-wrap:wrap}#folk .rad>details.roller,#folk .rad>span.rolle{flex:1 0 100%;max-width:100%}#folk details.roller summary{max-width:none}}
 /* Excel-arket vist i appen */
-#arkVindu{max-width:1240px}.arkTopp{display:flex;align-items:center;gap:10px}.arkTopp h2{flex:1}.arkTopp .btn,.arkTopp select{width:auto;margin:0;min-height:44px}
+#arkVindu{width:98vw;max-width:98vw}.arkBla{display:flex;align-items:center;gap:8px;flex:none}.arkBla[hidden]{display:none}.arkBla .btn{width:auto;margin:0;min-height:44px;padding:6px 14px}.arkBla .btn:disabled{opacity:.4}.arkTopp{display:flex;align-items:center;gap:10px}.arkTopp h2{flex:1}.arkTopp .btn,.arkTopp select{width:auto;margin:0;min-height:44px}
 #arkFaner{display:flex;gap:6px;overflow-x:auto;flex:none;padding-bottom:4px}#arkFaner .btn{width:auto;flex:none;margin:0;min-height:44px;padding:6px 12px;white-space:nowrap}#arkFaner .btn[aria-pressed=true]{background:var(--blaa);color:#fff}
 #arkPlass{flex:1;min-height:0;overflow:auto;border:1px solid var(--kant)}#arkPlass table{border-collapse:collapse;table-layout:fixed;font-size:15px}#arkPlass td{padding:7px 9px;overflow-wrap:break-word;vertical-align:middle}#arkPlass tr.luft td{height:14px;padding:0}#arkPlass a{color:inherit}
 details.kopi{margin-top:12px}details.kopi summary{cursor:pointer;min-height:44px;display:list-item;padding:10px 0}

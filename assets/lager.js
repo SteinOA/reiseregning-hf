@@ -354,6 +354,20 @@
     const byttPdf = async (id, blob) => graf("PUT", drev + "/items/" + (await pdfFil(id)).id + "/content", { kropp: blob, type: "application/pdf" });
     async function hentPdf(liste) { return hentFil((await pdfFil(liste.pdf.id))["@microsoft.graph.downloadUrl"]); }
 
-    return { hentPdf, byttPdf, turer, tur, medFiler, lagreTur, slettTur, kast, hentTilbake, botte, person, lagrePerson, lister, sendInn, lagOversikt, oversiktAdresser, merkUtbetalt, angreUtbetalt, merkSett, settKontroll, rettBelop, avvis, avstemming, personer, nyttAar, hentFraExcel, lagrePersonen, settRoller, lagreEgen, omMeg, fjernPersonen, leggTilBilag, slettProver };
+    /* Bilagene til listene, hvert med bilagsnummeret som navn, til filen revisor får. mangler: numre der PDF-en ikke ligger i årsmappen lenger. */
+    async function bilagsfiler(lister, underveis = () => {}) {
+      const steder = []; for (let a = 2025; a <= +iAar() + 1; a++) steder.push(a + "", a + "/Samlet");
+      const poster = new Map((await Promise.all(steder.map(filerI))).flat().filter(f => /\.pdf$/i.test(f.name)).map(f => [f.id, f]));
+      const finnes = [], mangler = [], sett = new Set(), brukt = new Set();
+      for (const l of lister) for (const [nr, pdf] of [...l.turer.filter(t => t.pdf).map(t => [t.nr, t.pdf]), ...(l.tillegg || []).map(x => [x.nr, x.pdf]), ...(l.turer.some(t => !t.pdf) ? [[B.bilagene(l) + "-samlet", l.pdf || {}]] : [])]) {
+        if (pdf.id && sett.has(pdf.id)) continue; sett.add(pdf.id); const p = poster.get(pdf.id); if (!p) { mangler.push(nr); continue; }
+        const grunn = String(nr).replace(/[^\w-]+/g, "-"); let navn = grunn; for (let n = 2; brukt.has(navn); n++) navn = grunn + "-" + n; brukt.add(navn); finnes.push({ id: pdf.id, navn: navn + ".pdf", p });
+      }
+      const filer = [];
+      for (let i = 0; i < finnes.length; i += 6) { underveis(i, finnes.length); filer.push(...await Promise.all(finnes.slice(i, i + 6).map(async ({ id, navn, p }) => ({ id, navn, bytes: new Uint8Array(await (await hentFil(p["@microsoft.graph.downloadUrl"])).arrayBuffer()) })))); }
+      return { filer, mangler };
+    }
+
+    return { hentPdf, bilagsfiler, byttPdf, turer, tur, medFiler, lagreTur, slettTur, kast, hentTilbake, botte, person, lagrePerson, lister, sendInn, lagOversikt, oversiktAdresser, merkUtbetalt, angreUtbetalt, merkSett, settKontroll, rettBelop, avvis, avstemming, personer, nyttAar, hentFraExcel, lagrePersonen, settRoller, lagreEgen, omMeg, fjernPersonen, leggTilBilag, slettProver };
   };
 });
