@@ -51,7 +51,11 @@ async function varsle(lister, paaNytt) {
       sendt.push(navn); vis.push({ til: l.epost, e });
     } catch (x) { if (tatt) await Lager.settVarslet(l.id, null, false, felt).catch(() => {}); feil.push(`E-posten til ${navn} ble ikke sendt. Åpne bilaget og trykk «Send e-posten». ${x.message}`); }
   }
-  if (M365.prove && vis.length) { const [{ til, e }, ...andre] = vis; await spor("Slik blir e-posten", `Dette er prøvesiden, så ingenting er sendt. I den ferdige appen går denne av seg selv til ${til}:\n\n${e.emne}\n\n${e.tekst}${andre.length ? "\n\nTilsvarende e-post går også til " + andre.map(x => x.til).join(", ") + "." : ""}`, "OK"); }
+  // Listen og detaljene ble tegnet før e-posten gikk. Uten dette står det «ikke sendt», og da kunne den blitt sendt to ganger.
+  if (sendt.length && !$("kasserer").hidden) {
+    await kasserer(true); const id = bred.matches ? vistId : $("sendtVindu").open && lister.length === 1 && lister[0].id, ny = id && lister.some(l => l && l.id === id) && (await Lager.lister()).find(l => l.id === id); if (ny) visSendt(ny);
+  }
+  if (M365.prove && vis.length) { const [{ til, e }, ...andre] = vis; await spor("Slik blir e-posten", `Dette er prøvesiden, så ingenting er sendt. I den ferdige appen går denne av seg selv til ${til}:\n\n${e.emne}\n\n${e.tekst}${andre.length ? "\n\nDet går én e-post for hver innsending, så det sendes også " + andre.length + " til: " + andre.map(x => x.e.emne + " (" + x.til + ")").join(", ") + "." : ""}`, "OK"); }
   if (feil.length) await spor("Ikke alle fikk e-post", feil.join("\n"), "OK");
   return sendt.length && !M365.prove ? "E-post er sendt til " + sendt.join(", ") + ". " : "";
 }
