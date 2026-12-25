@@ -152,16 +152,24 @@ function rettFelt(l, t) {
 function avvisFelt(l, t) {
   const ikke = B.avvist(l, t), hva = B.erUtlegg(t) ? "kvitteringen" : "turen";
   return el("button", { type: "button", className: "btn " + (ikke ? "" : "ikke"), textContent: ikke ? "Godkjenn likevel" : "Ikke godkjent", onclick: async () => {
-    let grunn = null;
+    let grunn = null, tilEpost = "";
     if (ikke) { if (await spor("Godkjenne likevel?", `${B.visKr(B.beregnTur(t).sum)} kommer tilbake under «Til utbetaling».`, "Ja, godkjenn", "Nei, avbryt") !== "ja") return; }
     else {
-      const felt = el("input", { ariaLabel: "Grunnen", placeholder: "Grunn, for eksempel: ikke foreningens utgift" }), svar = spor(`Er ${hva} ikke godkjent?`, `Den skal da ikke betales. Bilagsnummeret blir stående, og den som sendte inn, ser grunnen.\n`, "Ikke godkjent", "Avbryt", true); $("sporTekst").append(felt);
-      if (await svar !== "ja") return; grunn = felt.value.trim(); if (!grunn) return spor("Det ble ikke lagret", "Skriv grunnen.", "OK");
+      const felt = el("textarea", { ariaLabel: "Grunnen", rows: 4, maxLength: 400, placeholder: "Skriv hvorfor, for eksempel: Dette er ikke foreningens utgift." });
+      // Kassereren velger selv om det skal gå en e-post. Den sendes fra kassererens egen konto.
+      const adr = M365.harPost() ? l.epost || "" : "", send = el("input", { type: "checkbox", checked: true }), valg = adr ? [el("label", { className: "epostvalg" }, send, el("span", { textContent: `Send forklaringen på e-post til ${l.person.navn} (${adr}). Den går fra din egen e-postkonto.` }))] : [];
+      const svar = spor(`Er ${hva} ikke godkjent?`, `Den skal da ikke betales. Bilagsnummeret blir stående, og den som sendte inn, ser grunnen.\n`, "Ikke godkjent", "Avbryt", true); $("sporTekst").append(felt, ...valg);
+      if (await svar !== "ja") return; grunn = felt.value.replace(/\s+/g, " ").trim(); if (adr && send.checked) tilEpost = adr; if (!grunn) return spor("Det ble ikke lagret", "Skriv grunnen.", "OK");
     }
     try {
       const ny = await Lager.avvis(l.id, t.id, grunn, idag(), M365.epost(), B.beregnListe);
       if (ny) await nyePdfer(ny, l, t.id).catch(f => spor("PDF-en ble ikke oppdatert", "Det er lagret i appen og i Excel, men PDF-en er ikke endret. " + f.message, "OK"));
       Lager.lagOversikt().catch(() => {}); await kasserer(); if (ny) visSendt(ny);
+      if (ny && tilEpost) try {
+        const e = Epost.ikkeGodkjent(l, t, grunn, M365.navn(), OPPSETT.lag, location.origin + location.pathname, OPPSETT.farge);
+        await M365.graf("POST", "/me/sendMail", { kropp: { saveToSentItems: true, message: { subject: e.emne, body: { contentType: "HTML", content: e.html }, toRecipients: [{ emailAddress: { address: tilEpost } }] } } });
+        if (M365.prove) await spor("Slik blir e-posten", `Dette er prøvesiden, så ingenting er sendt. I den ferdige appen får ${l.person.navn} denne:\n\n${e.emne}\n\n${e.tekst.replace(/\nÅpne appen: .*\n/, "\n[Knapp: Åpne appen]\n")}`, "OK"); else meld(`Merket som ikke godkjent. ${l.person.navn} har fått e-post. Du finner den under «Sendte elementer» i Outlook.`);
+      } catch (e) { await spor("E-posten ble ikke sendt", `Bilaget er merket som ikke godkjent, men ${l.person.navn} fikk ikke e-post. Gi beskjed på en annen måte. ` + e.message, "OK"); }
     } catch (e) { await spor("Det ble ikke lagret", e.message, "OK"); }
   } });
 }

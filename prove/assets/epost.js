@@ -39,5 +39,10 @@
     const linjer = ["Til kassereren", "", "Det er kommet en ny reiseregning eller kvittering i appen.", "", "Du kan følge den opp både på PC og mobil. PC gir best oversikt.", "", "Åpne kassererdelen i appen: " + app, "", "Hilsen " + org];
     return { emne: "Ny innsending i appen for reiseregninger", tekst: linjer.join("\n"), html: somHtml(linjer, app, "", farge) };
   }
-  return { lag, varsel };
+  /* Til den som sendte inn, når kassereren ikke godkjenner et bilag og velger å sende e-post. grunn er kassererens egen tekst. */
+  function ikkeGodkjent(liste, t, grunn, fra, org, app, farge) {
+    const linjer = ["Hei, " + liste.person.navn + ".", "", "Bilag " + t.nr + " er ikke godkjent og blir ikke betalt ut.", "", (B.erTapt(t) ? "Tapt arbeidsfortjeneste: " : B.erUtlegg(t) ? "Kvittering: " : "Kjøring: ") + t.arrangement, "Dato: " + B.visDato(t.avreise), "Beløp: " + B.visKr(B.beregnTur(t).sum || B.beregnTur(t).forening || 0), "", "Grunn:", grunn, "", "Er noe uklart, kan du svare på denne e-posten.", ...(app ? ["", "Åpne appen: " + app] : []), "", "Hilsen", fra || "Kassereren", org];
+    return { emne: "Ikke godkjent: bilag " + t.nr, tekst: linjer.join("\n"), html: somHtml(linjer, app, "", farge) };
+  }
+  return { lag, varsel, ikkeGodkjent };
 });
