@@ -596,6 +596,7 @@ visKontakt(OPPSETT.kontakt);
 // På PC: tabell med innholdet ved siden av. På telefonen: kort, og innholdet i eget vindu.
 const bred = matchMedia("(min-width:1000px)"); bred.onchange = () => { if (!$("kasserer").hidden) kasserer(); };
 async function kasserer(behold) { // behold: innholdet ved siden av blir stående
+  const detaljFoer = $("detalj").firstChild; // åpner kassereren et bilag mens listen hentes, blir det stående
   settRoller(await Lager.personer());
   $("kassererdel").hidden = !kanSe(); $("testdel").hidden = !OPPSETT.test; if (!kanSe()) return;
   $("nyPerson").hidden = !erKasserer();
@@ -615,7 +616,7 @@ async function kasserer(behold) { // behold: innholdet ved siden av blir ståend
   $("kassSum").textContent = B.visKr(klare.reduce((s, l) => s + l.sum.sum, 0));
   $("kontroller").hidden = !erKasserer() || !kontroll.length; $("betalt").hidden = !erKasserer() || !klare.length; $("betalingsliste").hidden = !klare.length;
   const kryss = l => l.utbetalt ? [el("span", { className: "hake", textContent: "✓", ariaLabel: "Utbetalt" })] : [], sum = l => B.visKr(l.sum.sum || l.sum.forening);
-  if (!behold) fyll($("detalj"), [el("p", { textContent: "Trykk på et navn for å se bilagene her." })]);
+  if (!behold && detaljFoer === $("detalj").firstChild) fyll($("detalj"), [el("p", { textContent: "Trykk på et navn for å se bilagene her." })]);
   // De 10 siste som er ferdige. Resten vises først når kassereren ber om det, så «Personer» ikke havner langt nede.
   const ferdige = lister.filter(l => B.steg(l) === "ferdig"), vist = visAlleSendt ? ferdige : ferdige.slice(0, 10);
   if (!ferdige.length) $("innsendte").replaceChildren(el("ul", { className: "kort" }, ...tomRad("Ingenting ennå.")));
@@ -887,7 +888,7 @@ let denne = null; utgave().then(u => { denne = u; });
 async function nyUtgave() {
   if (!denne || document.hidden || !kanForlate() || $("sporsmal").open || document.querySelector("#innsendte .valgt, details.roller[open]")) return;
   const u = await utgave(); if (u && u !== denne) return location.reload();
-  if (location.hash === "#/kasserer") kasserer().catch(() => {}); // nye innsendinger kommer fram uten at kassereren må oppdatere
+  if (location.hash === "#/kasserer") kasserer(true).catch(() => {}); // nye innsendinger kommer fram uten at kassereren må oppdatere
 }
 setInterval(nyUtgave, 3 * 60 * 1000); document.addEventListener("visibilitychange", nyUtgave);
 const kanForlate = () => !endret && !$("folkVindu").open && !$("sendtVindu").open && /^(#\/(kasserer)?)?$/.test(location.hash) && !$("betalt").disabled;
