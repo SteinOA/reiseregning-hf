@@ -602,26 +602,28 @@ async function kasserer(behold) { // behold: innholdet ved siden av blir ståend
   const lister = (await Lager.lister()).sort((a, b) => b.id.localeCompare(a.id)), kontroll = lister.filter(l => B.steg(l) === "kontroll").reverse(), klare = lister.filter(l => B.steg(l) === "betal"), pp = Samleliste.perPerson(klare); // det som har ventet lengst, står øverst
   // Haken for kontrollert og haken for betalt holdes hver for seg. Haker som er satt, men ikke lagret, blir stående når listen lages på nytt. Har en person fått noe nytt på listen, er summen en annen, og da må haken settes på nytt.
   const satt = { tilKontroll: avkrysset("tilKontroll"), personer: avkrysset("personer") }, rute = (hvor, verdi, navn) => erKasserer() ? [el("input", { type: "checkbox", className: "velg", value: verdi, checked: satt[hvor].includes(verdi), ariaLabel: navn, onchange: () => visValgt() })] : [];
+  // Navnet er det man trykker på. Har en person flere innsendinger til betaling, er også numrene knapper, så alle kan åpnes.
+  const navnKnapp = (navn, l) => el("button", { type: "button", className: "lenke navn", textContent: navn, ariaLabel: `${navn}, se ${B.bilagene(l) ? "bilag " + B.bilagene(l) : "bilaget"}`, onclick: () => visSendt(l) }), bilagTekst = l => el("small", { textContent: B.bilagene(l) ? "Bilag " + B.bilagene(l) : "" });
   const bilagKnapp = l => el("button", { type: "button", className: "lenke", textContent: B.bilagene(l) ? "Bilag " + B.bilagene(l) : "Se bilaget", onclick: () => visSendt(l) });
   $("kontrollTittel").textContent = "1. Til kontroll" + (kontroll.length ? ` (${kontroll.length})` : "");
   $("tilKontroll").replaceChildren(...(kontroll.length ? kontroll.map(l => el("li", { className: "rad" }, ...rute("tilKontroll", l.id, "Kontrollert: " + l.person.navn + ", " + B.bilagene(l)),
-    el("div", { className: "mid" }, el("strong", { textContent: hvemNavn(l) }), el("small", { textContent: `Sendt ${B.visInnsendt(l)} · ${innhold(l)}${l.sum.sum ? "" : " · utbetales ikke"}` }), bilagKnapp(l)), el("span", { className: "belop", textContent: B.visKr(l.sum.sum || l.sum.forening) }))) : tomRad("Alt er kontrollert.")));
+    el("div", { className: "mid" }, navnKnapp(hvemNavn(l), l), el("small", { textContent: `Sendt ${B.visInnsendt(l)} · ${innhold(l)}${l.sum.sum ? "" : " · utbetales ikke"}` }), bilagTekst(l)), el("span", { className: "belop", textContent: B.visKr(l.sum.sum || l.sum.forening) }))) : tomRad("Alt er kontrollert.")));
   $("personer").replaceChildren(...(pp.length ? pp.map(p => el("li", { className: "rad" }, ...rute("personer", p.lister.map(l => l.id).sort().join(","), "Betalt: " + p.navn),
-    el("div", { className: "mid" }, el("strong", { textContent: p.navn }), el("small", { textContent: "Konto " + p.konto }), ...p.lister.map(bilagKnapp)),
+    el("div", { className: "mid" }, navnKnapp(p.navn, p.lister[0]), el("small", { textContent: "Konto " + p.konto }), ...p.lister.map(p.lister.length > 1 ? bilagKnapp : bilagTekst)),
     el("span", { className: "belop", textContent: B.visKr(p.sum) }))) : tomRad("Ingenting er klart til å betales.")));
   betalSum = new Map(pp.map(p => [p.lister.map(l => l.id).sort().join(","), p.sum])); visValgt();
   $("kassSum").textContent = B.visKr(klare.reduce((s, l) => s + l.sum.sum, 0));
   $("kontroller").hidden = !erKasserer() || !kontroll.length; $("betalt").hidden = !erKasserer() || !klare.length; $("betalingsliste").hidden = !klare.length;
   const kryss = l => l.utbetalt ? [el("span", { className: "hake", textContent: "✓", ariaLabel: "Utbetalt" })] : [], sum = l => B.visKr(l.sum.sum || l.sum.forening);
-  if (!behold) fyll($("detalj"), [el("p", { textContent: "Trykk på et bilag for å se innholdet her." })]);
+  if (!behold) fyll($("detalj"), [el("p", { textContent: "Trykk på et navn for å se bilagene her." })]);
   // De 10 siste som er ferdige. Resten vises først når kassereren ber om det, så «Personer» ikke havner langt nede.
   const ferdige = lister.filter(l => B.steg(l) === "ferdig"), vist = visAlleSendt ? ferdige : ferdige.slice(0, 10);
   if (!ferdige.length) $("innsendte").replaceChildren(el("ul", { className: "kort" }, ...tomRad("Ingenting ennå.")));
   else if (bred.matches) $("innsendte").replaceChildren(el("table", {}, el("thead", {}, el("tr", {}, ...["Betalt", "Nummer", "Navn", "Sendt", "Beløp", "Status"].map(t => el("th", { scope: "col", textContent: t })))),
     el("tbody", {}, ...vist.map(l => {
       const aapne = () => { visSendt(l); for (const r of $("innsendte").querySelectorAll("tr")) r.classList.toggle("valgt", r === rad); };
-      const rad = el("tr", { onclick: e => { if (!e.target.closest("td:first-child")) aapne(); } }, el("td", {}, ...kryss(l)), el("td", {}, el("button", { type: "button", className: "lenke", textContent: B.bilagene(l) || "Vis" })),
-        el("td", { textContent: hvemNavn(l) }), el("td", { textContent: B.visInnsendt(l) }), el("td", { textContent: sum(l) }), el("td", {}, betalKnapp(l))); return rad;
+      const rad = el("tr", { onclick: e => { if (!e.target.closest("td:first-child")) aapne(); } }, el("td", {}, ...kryss(l)), el("td", { textContent: B.bilagene(l) }),
+        el("td", {}, el("button", { type: "button", className: "lenke", textContent: hvemNavn(l), ariaLabel: `${hvemNavn(l)}, se bilag ${B.bilagene(l)}` })), el("td", { textContent: B.visInnsendt(l) }), el("td", { textContent: sum(l) }), el("td", {}, betalKnapp(l))); return rad;
     }))));
   else $("innsendte").replaceChildren(el("ul", { className: "kort" }, ...vist.map(l => el("li", { className: "rad" }, ...kryss(l),
     el("div", { className: "mid" }, el("strong", { textContent: hvemNavn(l) }), el("small", { textContent: `${B.bilagene(l) ? "Bilag " + B.bilagene(l) + " · " : ""}Sendt ${B.visInnsendt(l)} · ${innhold(l)}` }), betalKnapp(l), seKnapp(l)),
