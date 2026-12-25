@@ -67,7 +67,7 @@
   a.getRow(1).height = 64; a.getRow(2).height = 46;
   baand(a, egen && folk[0] ? folk[0].navn + " – reiseregninger " + aar : "Reiseregninger og kvitteringer " + aar, BLAA, egen ? 20 : 24);
   sett(a, "B3", `Ikke skriv her. Alt på dette arket kommer fra appen. Oppdatert ${oppdatert}.`, { size: 11, color: { argb: GRAA } });
-  const kort = [[egen ? "Du får utbetalt" : "Å betale nå", o(sum(venter, l => l.sum.sum)), kr, SOL, MORK], ["Utbetalt i " + aar, o(sum(alle.filter(l => (l.utbetalt || "").startsWith(String(aar))), l => l.sum.sum)), kr, BLAA, HVIT], ["Utbetales ikke", o(sum(iAar, l => l.sum.forening || 0)), kr, PETROL, HVIT]];
+  const mine = B.mineSummer(alle, aar), kort = egen ? [["Venter på utbetaling", o(mine.venter), kr, SOL, MORK], ["Utbetalt i " + aar, o(mine.utbetalt), kr, BLAA, HVIT], ["Til sammen", o(mine.sammen), kr, PETROL, HVIT]] : [["Å betale nå", o(sum(venter, l => l.sum.sum)), kr, SOL, MORK], ["Utbetalt i " + aar, o(sum(alle.filter(l => (l.utbetalt || "").startsWith(String(aar))), l => l.sum.sum)), kr, BLAA, HVIT], ["Utbetales ikke", o(sum(iAar, l => l.sum.forening || 0)), kr, PETROL, HVIT]];
   const visKort = (a, kort) => { a.getRow(5).height = 32; a.getRow(6).height = 52; kort.forEach(([t, v, f, bg, fg], i) => { const k = 2 + i * 2;
     for (const r of [5, 6]) { a.mergeCells(r, k, r, k + 1); const c = a.getCell(r, k); c.value = r === 5 ? t : v; c.fill = fyll(bg); c.numFmt = r === 6 ? f : "@"; c.font = { name: FONT, size: r === 5 ? 14 : 26, bold: r === 6, color: { argb: fg } }; c.alignment = { horizontal: "center", vertical: "middle" };
       c.border = { left: { style: "thick", color: { argb: HVIT } }, right: { style: "thick", color: { argb: HVIT } } }; } }); };

@@ -211,7 +211,7 @@ function opplysninger(t, sendt) { // sendt: leses også av kassereren, derfor ik
     ? [["Beløp", kr(b.sum)], ["Gjelder", "Tapt arbeidsfortjeneste"], ["Timer", B.visTimer(t.timer) + " x " + kr(B.ore(t.timelonn))], ["Dato", B.visDato(t.avreise)], ["Hva", t.arrangement], ["Formål", t.formal]]
     : B.erUtlegg(t)
     ? [["Beløp", kr(b.sum || b.forening)], ["Dato", B.visDato(t.avreise)], ["Hva", t.arrangement], ["Formål", t.formal], ["Betalt med", B.betaltMed(t) + (B.utbetales(t) ? "" : ". Utbetales ikke.")], ["Utbetales til", t.kort === "annet" ? t.kortEier + ", konto " + B.visKonto(t.kortKonto) : ""]]
-    : [[sendt ? "Beløp" : "Du får utbetalt", kr(b.sum)], ["Dato", B.visDato(t.avreise) + (t.hjemkomst !== t.avreise ? " – " + B.visDato(t.hjemkomst) : "")], ["Arrangement", t.arrangement], ["Formål", t.formal],
+    : [["Beløp", kr(b.sum)], ["Dato", B.visDato(t.avreise) + (t.hjemkomst !== t.avreise ? " – " + B.visDato(t.hjemkomst) : "")], ["Arrangement", t.arrangement], ["Formål", t.formal],
       ["Utbetales til", t.annenKonto ? t.kortEier + ", konto " + B.visKonto(t.kortKonto) : ""],
       ["Rute", [t.fra, t.til, t.turRetur && t.fra].filter(Boolean).join(" – ")], ["Omkjøring", t.omkjoring], ["Kilometer", B.visKm(b.km10)],
       ["Passasjerer", t.passasjerer.map(p => p.navn + (p.km ? " (" + B.visKm(B.km(p.km)) + ")" : " (hele turen)")).join(", ")],
@@ -323,7 +323,8 @@ async function hjem() {
   $("botte").hidden = !botte.length; if (!botte.length) $("botte").open = false; $("botteTittel").textContent = `Søppelbøtte (${botte.length})`; $("botteliste").replaceChildren(...botte.map(t => turRad(t, true)));
   $("turliste").replaceChildren(...(turer.length ? turer.map(t => turRad(t, true)) : tomRad("Ingenting ennå.")));
   $("klar").hidden = !turer.length; $("hjemSum").textContent = B.visKr(B.beregnListe(turer).sum);
-  $("mittExcel").hidden = !lister.length;
+  $("mittExcel").hidden = $("mineSummer").hidden = !lister.length;
+  const aar = idag().slice(0, 4), s = B.mineSummer(lister, aar); $("mineSummer").replaceChildren(...[["Venter på utbetaling", s.venter], ["Utbetalt i " + aar, s.utbetalt], ["Til sammen", s.sammen]].map(([t, v]) => el("div", {}, el("dt", { textContent: t }), el("dd", { textContent: B.visKr(v) }))));
   $("sendtliste").replaceChildren(...(lister.length ? lister.map(l => el("li", { className: "rad" },
     el("div", { className: "mid" }, el("strong", { textContent: sendtTittel(l) }), el("small", { textContent: (B.bilagene(l) ? "Sendt " + B.visInnsendt(l) + " · " : "") + innhold(l) }), merke(l), seKnapp(l)),
     el("span", { className: "belop", textContent: B.visKr(l.sum.sum || l.sum.forening) }))) : tomRad("Ingenting er sendt inn ennå.")));
@@ -579,7 +580,7 @@ $("sendKnapp").onclick = async () => {
     await Lager.lagOversikt().catch(e => feil.push(e.message));
     const sendt = lister.flatMap(l => l.turer), sum = lister.filter(l => !l.mottaker).reduce((s, l) => s + l.sum.sum, 0), andre = lister.filter(l => l.mottaker && l.sum.sum).map(l => B.visKr(l.sum.sum) + " utbetales til " + l.mottaker.navn + ".").join(" ");
     gaTil("#/");
-    await spor(stopp ? "Bare en del er sendt inn." : B.ord(sendt).sendt, `Sendt inn ${B.visInnsendt(lister[0])}. Bilagsnummer ${B.bilagene(...lister)}. ${sum ? "Du får utbetalt " + B.visKr(sum) + "." : andre ? "" : "Ingenting skal utbetales."} ${andre} ${feil.length ? [...new Set(feil)].join(" ") : "Du får en kvittering på e-post."}`, "Ferdig");
+    await spor(stopp ? "Bare en del er sendt inn." : B.ord(sendt).sendt, `Sendt inn ${B.visInnsendt(lister[0])}. Bilagsnummer ${B.bilagene(...lister)}. ${sum ? "Sum: " + B.visKr(sum) + ". Kassereren kontrollerer og betaler ut." : andre ? "" : "Ingenting skal utbetales."} ${andre} ${feil.length ? [...new Set(feil)].join(" ") : "Du får en kvittering på e-post."}`, "Ferdig");
   } catch (e) { meld("Kunne ikke sende inn: " + e.message, true); } finally { $("sendKnapp").disabled = false; }
 };
 

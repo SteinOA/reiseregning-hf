@@ -151,6 +151,8 @@
   const sakStatus = (l, t, b) => avvist(l, t) ? "Ikke godkjent" : b.sum ? (l.utbetalt ? "Utbetalt" : "Til utbetaling") : "Bare kvittering";
 
   const gruppe = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  /* Summene til den som har sendt inn: det som venter, og det kassereren har merket som utbetalt i året. Samme tall på forsiden og i Excel. */
+  const mineSummer = (lister, aar) => { const s = f => lister.filter(f).reduce((n, l) => n + l.sum.sum, 0), venter = s(l => !l.utbetalt), utbetalt = s(l => (l.utbetalt || "").startsWith(String(aar))); return { venter, utbetalt, sammen: venter + utbetalt }; };
   const visKr = o => gruppe(Math.floor(o / 100)) + "," + String(o % 100).padStart(2, "0") + " kr";
   const visKm = k => gruppe(Math.floor(k / 10)) + (k % 10 ? "," + (k % 10) : "") + " km";
   const visDato = d => d ? d.slice(8, 10) + "." + d.slice(5, 7) + "." + d.slice(0, 4) : "";
@@ -177,5 +179,5 @@
   const sammeBruker = (p, meg) => p.bruker ? p.bruker === meg.id : !!p.epost && liten(p.epost) === liten(meg.epost);
   const erAdmin = (alle, meg, { faste, domene }) => { const a = alle.filter(p => gyldigAdmin(p, domene)); return a.length ? a.some(p => sammeBruker(p, meg)) : faste.includes(liten(meg.epost)); };
 
-  return { kanAdmin, gyldigAdmin, sammeBruker, erAdmin, SATSER, avvist, godkjente, kontrollert, steg, beregnSak, sakStatus, betaltMed, utbetales, mottaker, mottakerFor, delOpp, aar, aarsvis, iBok, km, ore, valgfriOre, sats, erUtlegg, erTapt, slag, timer, visTimer, beregnTur, beregnListe, tidligere, naa, visInnsendt, visKonto, kontofeil, poststed, postdeler, telefon, saker, bilagsaar, bilag, bilagene, bilagsfil, medDato, ord, status, visKr, visKm, visDato };
+  return { kanAdmin, gyldigAdmin, sammeBruker, erAdmin, SATSER, avvist, godkjente, kontrollert, steg, beregnSak, sakStatus, betaltMed, utbetales, mottaker, mottakerFor, delOpp, aar, aarsvis, iBok, km, ore, valgfriOre, sats, erUtlegg, erTapt, slag, timer, visTimer, beregnTur, beregnListe, tidligere, naa, visInnsendt, visKonto, kontofeil, poststed, postdeler, telefon, saker, bilagsaar, bilag, bilagene, bilagsfil, medDato, ord, status, visKr, mineSummer, visKm, visDato };
 });
