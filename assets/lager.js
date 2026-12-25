@@ -19,10 +19,11 @@
   const filnavn = t => t.replace(/["*:<>?/\\|#%~&{}]/g, "-").replace(/\s+/g, " ").trim();
 
   /* graf(metode, sti, {kropp,type,hvis}), hentFil(adresse) → Blob, bruker = e-postadressen, og navnet på mappen til den som er logget inn. pdfer(liste, turer) → { samlet, bilag }, tilleggPdf(nr, info, blob, tur) → { pdf, filnavn }, excel(lister, personer, avstemming, år) → bytes, dagen(tidspunkt) → norsk dato */
-  return function lagLager({ graf, hentFil, driveId, mappeId, serie, bok, bruker, pdfer, tilleggPdf, gyldig = () => true, excel, aapen = null, dagen = t => (t || new Date().toISOString()).slice(0, 10), vent = ms => new Promise(ok => setTimeout(ok, ms)) }) {
+  return function lagLager({ graf, hentFil, driveId, mappeId, serie, bok, bruker, pdfer, tilleggPdf, gyldig = () => true, test, excel, aapen = null, dagen = t => (t || new Date().toISOString()).slice(0, 10), vent = ms => new Promise(ok => setTimeout(ok, ms)) }) {
     const drev = "/drives/" + driveId, R = "Regnskap/", FELLES = "Felles/", P = e => "Personer/" + e + "/Appdata/", MIN = P(bruker), kladder = MIN + "kladder", vedlegg = MIN + "kvitteringer", innsendt = R + "Appdata/innsendt";
     const sti = s => drev + "/items/" + mappeId + ":/" + s.split("/").map(d => { if (!d || d === "." || d === "..") throw nekt(); return encodeURIComponent(d); }).join("/");
     // Navn og ID-er som står i filene i mappen, kan andre ha endret. De brukes bare når fila faktisk ligger der den skal.
+    const MB = 1048576, FORSTOR = MB * 25;
     const nekt = () => Object.assign(new Error("Fila ligger ikke der den skal, og blir ikke brukt."), { status: 403 });
     const ellers = (verdi, ...koder) => e => { if (koder.includes(e.status)) return verdi; throw e; };
     const post = s => graf("GET", sti(s)).catch(ellers(null, 404));
@@ -51,8 +52,9 @@
     /* ===== Det den innloggede selv har sendt inn ===== Leses bare fra egen mappe. Er det mottatt hos kassereren, gjelder utgaven i status/. */
     async function mine() {
       const [sendt, status, tillegg, sett] = await Promise.all([mappe(MIN + "sendt").then(lesAlle), mappe(MIN + "status").then(lesAlle), mappe(MIN + "tillegg").then(lesAlle), post(MIN + "sett.json").then(p => p ? lesJson(p) : [])]);
-      const mottatt = new Map(status.map(x => [x.id, x]));
-      for (const x of sendt) if (!mottatt.has(x.id)) mottatt.set(x.id, x);
+      const mottatt = new Map(status.map(x => [x.id, x])), brukt = new Set(status.flatMap(x => x.turer.map(t => t.id)));
+      // Er samme tur sendt fra både telefon og PC, teller den én gang, slik kassererens app også gjør det.
+      for (const x of sendt.sort((a, b) => a.id.localeCompare(b.id))) if (!mottatt.has(x.id)) { const turer = x.turer.filter(t => !brukt.has(t.id)); if (!turer.length) continue; for (const t of turer) brukt.add(t.id); mottatt.set(x.id, turer.length === x.turer.length ? x : { ...x, turer, sum: B.beregnListe(turer) }); }
       return [...mottatt.values()].map(l => {
         const nye = tillegg.filter(x => x.liste === l.id && !(l.tillegg || []).some(y => y.id === x.id));
         return { ...l, eier: bruker, ...(nye.length ? { tillegg: [...l.tillegg || [], ...nye] } : {}), ...(l.utbetalt && sett.includes(l.id + " " + l.utbetalt) ? { utbetaltSett: true } : {}) };
@@ -81,12 +83,14 @@
       throw nekt();
     }
     const medFiler = async (t, hvem = bruker) => { const egne = await filerI(P(hvem) + "kvitteringer"); return { ...t, kvitteringer: await Promise.all(t.kvitteringer.map(async k => {
-      const p = finnVedlegg(egne, t.id, k.fil);
+      const p = finnVedlegg(egne, t.id, k.fil); if (p.size > FORSTOR) throw new Error("En kvittering er for stor.");
       return { ...k, blob: (await hentFil(p["@microsoft.graph.downloadUrl"])).slice(0, undefined, k.type) };
     })) }; };
     async function tur(id) { const t = (await turer()).find(x => x.id === id); return t && medFiler(t); }
 
+    const krevStorrelse = b => { if (b?.size > FORSTOR) throw new Error("Filen er for stor. Den kan være høyst 25 MB."); };
     async function lagreTur(t) {
+      if (t.kvitteringer.length > 30) throw new Error("Det kan være høyst 30 kvitteringer på én tur."); t.kvitteringer.forEach(k => krevStorrelse(k.blob));
       const navn = kladder + "/" + t.id + ".json", gammel = await post(navn), forrige = gammel && await lesJson(gammel), for_ = gammel ? forrige.kvitteringer : [];
       for (const k of t.kvitteringer) {
         if (!k.fil) k.fil = (await skriv(vedlegg + "/" + t.id + "-" + crypto.randomUUID() + (k.type === "image/jpeg" ? ".jpg" : ".pdf"), k.blob, k.type)).id;
@@ -125,15 +129,15 @@
        så to kasserere får aldri det samme. Filene slettes aldri, og da brukes ikke et nummer på nytt. Prøver har egen rekke (P0001-HD-2026).
        Stopper mottaket midt i, bruker neste forsøk de samme numrene. */
     const numre = R + "Appdata/nummer", siffer = n => String(n).padStart(4, "0");
-    async function medNumre(turer, aarstall, prove, eier) {
+    async function medNumre(turer, aarstall, prove, eier, brukte) {
       const aar = (serie ? serie + "-" : "") + aarstall;
       const p = prove ? "P" : "", min = nr => new RegExp(`^${p}\\d{4,}-${aar}$`).test(nr || "");
       const ut = turer.map(t => ({ ...t, nr: "" })); // nummeret kommer alltid herfra, aldri fra den som sendte inn
       const tatt = (await mappe(numre)).filter(f => min(f.name.slice(0, -5))).map(f => ({ f, n: parseInt(f.name.slice(p.length), 10) })).sort((a, b) => b.n - a.n);
-      // Ble nettet borte rett etter at nummeret var tatt, finnes det blant de siste.
-      const siste = await lesAlle(tatt.slice(0, 40).map(x => x.f)); let n = tatt.length ? tatt[0].n : 0;
+      // Ble nettet borte rett etter at nummeret var tatt, finnes det blant numrene som ingen innsending har.
+      const ledige = tatt.filter(x => !brukte.has(x.f.name.slice(0, -5))), siste = await lesAlle(ledige.map(x => x.f)); let n = tatt.length ? tatt[0].n : 0;
       for (const t of ut) {
-        const fra = siste.findIndex(x => x.sak === t.id && x.eier === eier); if (fra >= 0) t.nr = p + siffer(tatt[fra].n) + "-" + aar;
+        const fra = siste.findIndex(x => x.sak === t.id && x.eier === eier); if (fra >= 0) t.nr = p + siffer(ledige[fra].n) + "-" + aar;
         for (let i = 0; !t.nr; i++) {
           const nr = p + siffer(++n) + "-" + aar;
           try { await skrivJson(numre + "/" + nr + ".json", { sak: t.id, eier }, null, "fail"); t.nr = nr; }
@@ -164,45 +168,72 @@
     async function motta({ tving = false, underveis } = {}) {
       while (mottar) { const m = await mottar.catch(() => null); if (!tving && m) return { ...m, nye: 0 }; } // appen holder alt på: vent på den
       if (!tving && Date.now() - sistMottatt < 60000) return { nye: 0, feil: [] };
-      mottar = hentInn(underveis); try { return await mottar; } finally { mottar = null; }
+      mottar = hentInn(underveis, tving); try { return await mottar; } finally { mottar = null; }
     }
-    async function hentInn(underveis = () => {}) {
-      const laas = R + "Appdata/mottar.json"; let min;
+    /* Går nettleseren ned mens noe hentes, står det i sperren hva det var. Skjer det to ganger med det samme, hoppes det over i en uke, så resten kommer inn. */
+    const STOPPET = R + "Appdata/stoppet.json", SKADET = "En innsending er skadet og ble ikke hentet.";
+    async function hentInn(underveis = () => {}, tving) {
+      const laas = R + "Appdata/mottar.json"; let min, avbrutt;
       for (let i = 0; !min; i++) {
         try { min = await skrivJson(laas, { bruker }, null, "fail"); }
-        catch (e) { if (e.status !== 409 || i > 15) throw e; const p = await post(laas); if (p && Date.now() - new Date(p.lastModifiedDateTime) > 120000) await slettId(p.id); else await vent(3000); }
+        catch (e) {
+          if (e.status !== 409) throw e; avbrutt = null; const p = await post(laas);
+          if (p && Date.now() - new Date(p.lastModifiedDateTime) > 120000) { avbrutt = (await lesJson(p).catch(() => null))?.henter; await slettId(p.id); }
+          else if (i > (tving ? 45 : 4)) throw Object.assign(new Error("Nye innsendinger hentes allerede i en annen fane eller av en annen. Prøv igjen om et par minutter."), { status: 409 });
+          else await vent(3000);
+        }
       }
       const feil = []; let nye = 0;
       try {
+        const sp = await post(STOPPET); let stoppet = sp ? await lesJson(sp) : {};
+        if (avbrutt) { stoppet = { ...stoppet, [avbrutt]: { n: (stoppet[avbrutt]?.n || 0) + 1, dato: dagen() } }; await skrivJson(STOPPET, stoppet); }
+        const start = async (e, p, hva) => {
+          const henter = e + "/" + hva + "/" + p.name, x = stoppet[henter]; if (x?.n >= 2 && Date.parse(dagen()) - Date.parse(x.dato) < 7 * 864e5) throw new Error("En fil har stoppet appen to ganger og hoppes over: " + p.name);
+          if (p.size > MB) throw new Error(SKADET); await skrivJson(laas, { bruker, henter }); const [o] = await lesAlle([p]); if (!o || typeof o !== "object") throw new Error(SKADET); return o;
+        };
         await ferdigeAar(); await satser(); await mapperTilAlle();
         const folk = (await filerI("Personer")).filter(f => f.folder && gyldigMappe(f.name)).map(f => f.name), fasit = new Map((await lister()).map(l => [l.id, l])), ventende = [];
+        // En skadet fil hos én person skal aldri stoppe de andre. Derfor tas hver person og hver fil for seg.
+        const hver = async (e, gjor) => { try { await gjor(); } catch (x) { feil.push(e + ": " + (x instanceof SyntaxError ? SKADET : x.message)); } };
+        const hoyst = (e, l) => { if (l.length > 200) feil.push(e + ": Har svært mange nye filer. Resten hentes neste gang."); return l.slice(0, 200); };
         for (const e of folk) {
-          await taImotPerson(e).catch(x => feil.push(e + ": " + x.message));
-          for (const p of (await mappe(P(e) + "sendt")).filter(p => fasit.get(p.name.slice(0, -5))?.eier !== e)) ventende.push({ e, p });
+          await hver(e, () => taImotPerson(e));
+          await hver(e, async () => { for (const p of hoyst(e, (await mappe(P(e) + "sendt")).filter(p => fasit.get(p.name.slice(0, -5))?.eier !== e))) ventende.push({ e, p }); });
         }
         ventende.sort((a, b) => a.p.name.localeCompare(b.p.name)); // i den rekkefølgen de ble sendt inn
-        for (const [i, { e, p }] of ventende.entries()) try {
-          underveis(i + 1, ventende.length); await skrivJson(laas, { bruker }); const l = await taImot(e, await lesJson(p), p.name.slice(0, -5), fasit); fasit.set(l.id, l); nye++;
-        } catch (x) { feil.push(e + ": " + x.message); }
-        for (const e of folk) {
-          for (const x of await lesAlle(await mappe(P(e) + "tillegg"))) { const l = fasit.get(x.liste); if (l && l.eier === e && !(l.tillegg || []).some(y => y.id === x.id)) try { fasit.set(l.id, await taImotTillegg(e, x)); nye++; } catch (f) { feil.push(e + ": " + f.message); } }
-        }
-        await speilAlle(); for (const e of folk) await ryddSendt(e).catch(() => {}); sistMottatt = Date.now();
+        for (const [i, { e, p }] of ventende.entries()) await hver(e, async () => {
+          underveis(i + 1, ventende.length); const l = await taImot(e, await start(e, p, "sendt"), p, fasit); if (l) { fasit.set(l.id, l); nye++; }
+        });
+        for (const e of folk) await hver(e, async () => {
+          const har = new Set([...fasit.values()].filter(l => l.eier === e).flatMap(l => (l.tillegg || []).map(y => y.id + ".json")));
+          for (const p of hoyst(e, (await mappe(P(e) + "tillegg")).filter(p => !har.has(p.name)))) await hver(e, async () => {
+            const x = await start(e, p, "tillegg"), l = fasit.get(x.liste); if (x.id + ".json" !== p.name) throw new Error("Et ekstra bilag er skadet og ble ikke hentet."); if (l && l.eier === e) { fasit.set(l.id, await taImotTillegg(e, x)); nye++; }
+          });
+        });
+        await skrivJson(laas, { bruker }); await speilAlle(); for (const e of folk) await ryddSendt(e).catch(() => {}); sistMottatt = Date.now();
       } finally { await slettId(min.id).catch(() => {}); }
       return { nye, feil };
     }
-    const gyldigMappe = e => /^[\w.+@-]+$/.test(e || "") && !/^\.+$/.test(e) && gyldig(e), DATO = /^\d{4}-\d\d-\d\d$/, IDER = /^[\w-]{1,120}$/, tekst = (t, n = 200) => String(t ?? "").slice(0, n);
+    const gyldigMappe = e => /^[\w.+@-]+$/.test(e || "") && !/^\.+$/.test(e) && gyldig(e), DATO = /^\d{4}-\d\d-\d\d$/, erId = t => typeof t === "string" && /^[\w-]{1,120}$/.test(t) && !(t in {}), ekteDato = d => typeof d === "string" && DATO.test(d) && !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().startsWith(d), tekst = (t, n = 200) => String(t ?? "").slice(0, n);
     const TEKSTER = ["hjemkomst", "arrangement", "formal", "fra", "til", "km", "omkjoring", "bom", "parkering", "mat", "overnatting", "annet1hva", "annet1", "annet2hva", "annet2", "belop", "kort", "kortEier", "kortKonto", "timer", "timelonn"];
     /* Bare feltene skjemaet har. Sats, nummer og PDF kommer aldri fra den som sender inn. */
     const rens = t => ({ id: t.id, ...(t.type === "utlegg" ? { type: "utlegg" } : {}), avreise: t.avreise, ...Object.fromEntries(TEKSTER.filter(f => t[f] !== undefined).map(f => [f, tekst(t[f], 500)])), ...(t.tapt === true ? { tapt: true } : {}), ...(t.annenKonto === true ? { annenKonto: true } : {}), ...(t.type === "utlegg" ? {} : { turRetur: t.turRetur === true }),
       passasjerer: (Array.isArray(t.passasjerer) ? t.passasjerer : []).slice(0, 20).map(p => ({ navn: tekst(p?.navn), km: tekst(p?.km, 20) })), kvitteringer: (Array.isArray(t.kvitteringer) ? t.kvitteringer : []).map(k => ({ navn: tekst(k?.navn), type: k?.type === "image/jpeg" ? "image/jpeg" : "application/pdf", fil: k?.fil })) });
-    async function taImot(e, x, id, fasit) {
-      if (x.id !== id || !IDER.test(id) || fasit.has(id) || !Array.isArray(x.turer) || !x.turer.length || !DATO.test(x.innsendt) || x.innsendt < "2025" || x.innsendt > dagen() || new Set(x.turer.map(t => t.id)).size !== x.turer.length || !x.turer.every(t => IDER.test(t.id) && DATO.test(t.avreise))) throw new Error("En innsending er skadet og ble ikke hentet.");
-      const brukt = new Set([...fasit.values()].filter(l => l.eier === e).flatMap(l => l.turer.map(t => t.id))); if (x.turer.some(t => brukt.has(t.id))) throw new Error("En tur er sendt inn to ganger og ble ikke hentet på nytt.");
-      const person = Object.fromEntries(["navn", "adresse", "poststed", "telefon", "konto"].map(f => [f, tekst(x.person?.[f])])), mottaker = x.mottaker && { navn: tekst(x.mottaker.navn), konto: tekst(x.mottaker.konto) };
-      const medBilder = await Promise.all(x.turer.map(t => medFiler(rens(t), e)));
-      let l = B.medBokaar({ id, innsendt: x.innsendt, klokken: tekst(x.klokken, 5), person, ...(mottaker ? { mottaker } : {}), utbetalt: "", test: x.test === true, eier: e, epost: e, turer: medBilder.map(t => B.frysSats(t)) }); // er året låst, havner den i året den er sendt inn
-      const aar = aarFor(l); l = { ...l, sum: B.beregnListe(l.turer), turer: await medNumre(l.turer, aar, l.test, e) };
+    async function taImot(e, x, fil, fasit) {
+      const id = fil.name.slice(0, -5), liste = Array.isArray(x.turer) ? x.turer : [], kv = liste.flatMap(t => Array.isArray(t?.kvitteringer) ? t.kvitteringer.map(k => k?.fil) : []);
+      const dato = d => ekteDato(d) && d >= "2025" && d <= dagen();
+      if (x.id !== id || !erId(id) || fasit.has(id) || !liste.length || liste.length > 200 || !dato(x.innsendt) || !liste.every(t => t && erId(t.id) && dato(t.avreise) && (!t.hjemkomst || ekteDato(t.hjemkomst)) && !(t.kvitteringer?.length > 30)) || new Set(liste.map(t => t.id)).size !== liste.length || new Set(kv).size !== kv.length || kv.length > 400) throw new Error(SKADET);
+      const brukt = new Set([...fasit.values()].filter(l => l.eier === e).flatMap(l => l.turer.map(t => t.id))), turene = liste.filter(t => !brukt.has(t.id)).map(rens); if (!turene.length) return null; // samme tur sendt fra to enheter hentes bare én gang
+      const person = Object.fromEntries(["navn", "adresse", "poststed", "telefon", "konto"].map(f => [f, tekst(x.person?.[f])]));
+      // Datoen skal være den dagen filen kom til SharePoint, så ingen kan flytte noe til et annet år.
+      const kom = fil.createdDateTime && dagen(fil.createdDateTime), innsendtDato = kom && Math.abs(Date.parse(kom) - Date.parse(x.innsendt)) > 864e5 ? kom : x.innsendt;
+      const sum = B.beregnListe(turene), til = turene.map(B.mottakerFor), mottaker = til[0]; if (til.some(m => m?.navn !== mottaker?.navn || m?.konto !== mottaker?.konto)) throw new Error(SKADET); // én mottaker per innsending
+      const medBilder = []; for (const t of turene) medBilder.push(await medFiler(t, e));
+      let l = B.medBokaar({ id, innsendt: innsendtDato, klokken: tekst(x.klokken, 5), person, ...(mottaker ? { mottaker } : {}), utbetalt: "", test: test ?? x.test === true, eier: e, epost: e, turer: medBilder.map(t => B.frysSats(t)) }); // er året låst, havner den i året den er sendt inn
+      if (new Set(l.turer.map(t => B.bilagsaar(t, l.innsendt))).size > 1) l = { ...l, bokaar: l.innsendt.slice(0, 4) };
+      if (B.laastAv(l)) l = { ...l, bokaar: iAar() }; // er også det året låst, havner den i året vi er i nå, ellers kunne den aldri bli betalt
+      await pdfer(l, l.turer); // prøves først, så en kvittering som ikke kan leses, ikke bruker opp bilagsnumre
+      const aar = aarFor(l), brukte = new Set([...fasit.values()].flatMap(y => y.turer.map(t => t.nr))); l = { ...l, sum, turer: await medNumre(l.turer, aar, l.test, e, brukte) };
       const laget = await pdfer(l, l.turer), pdf = {};
       for (const b of laget.bilag) { const f = await skriv(R + aar + "/" + filnavn(b.filnavn), b.pdf, "application/pdf"); pdf[b.nr] = { id: f.id, adresse: f.webUrl }; }
       const samlet = await skriv(R + aar + "/Samlet/" + filnavn(laget.samlet.filnavn), laget.samlet.pdf, "application/pdf");
@@ -214,9 +245,9 @@
       const navn = innsendt + "/" + x.liste + ".json";
       for (let i = 0; i < 5; i++) {
         const p = await post(navn), l = await lesJson(p), sak = l.turer.find(t => t.id === x.sak); await krevAapent(l);
-        if (!sak || !IDER.test(x.id)) throw new Error("Et ekstra bilag er skadet og ble ikke hentet.");
+        if (!sak || !erId(x.id) || (l.tillegg || []).length >= 50) throw new Error("Et ekstra bilag er skadet og ble ikke hentet.");
         const { kvitteringer: [k] } = await medFiler({ id: sak.id, kvitteringer: [{ navn: tekst(x.navn), type: x.type, fil: x.fil }] }, e), nr = B.bilag(l, B.saker(l.turer).findIndex(t => t.id === sak.id)) + "-T" + ((l.tillegg || []).filter(y => y.sak === sak.id).length + 1);
-        const info = { navn: k.navn, type: tekst(k.type), dato: DATO.test(x.dato) ? x.dato : dagen(), klokken: tekst(x.klokken, 5) }, laget = await tilleggPdf(nr, info, k.blob, sak), f = await skriv(R + aarFor(l) + "/" + filnavn(laget.filnavn), laget.pdf, "application/pdf");
+        const info = { navn: k.navn, type: tekst(k.type), dato: ekteDato(x.dato) ? x.dato : dagen(), klokken: tekst(x.klokken, 5) }, laget = await tilleggPdf(nr, info, k.blob, sak), f = await skriv(R + aarFor(l) + "/" + filnavn(laget.filnavn), laget.pdf, "application/pdf");
         try { const ny = { ...l, tillegg: [...l.tillegg || [], { ...info, id: x.id, nr, sak: sak.id, pdf: { id: f.id, adresse: f.webUrl } }] }; await lagreInnsendt(navn, ny, p.eTag); return ny; } catch (f) { if (f.status !== 412) throw f; }
       }
       throw new Error("Et ekstra bilag ble ikke hentet. Prøv igjen.");
@@ -272,7 +303,7 @@
       }
       throw new Error("Personen ble ikke lagret. Prøv igjen.");
     }
-    const lagrePersonen = p => endrePersoner(alle => alle.some(x => x.id === p.id) ? alle.map(x => x.id === p.id ? p : x) : [...alle, p]), 
+    const lagrePersonen = p => endrePersoner(alle => { const annen = smaa(p.epost) && alle.find(x => x.id !== p.id && smaa(x.epost) === smaa(p.epost)); if (annen) throw new Error(annen.navn + " har allerede denne e-postadressen."); return alle.some(x => x.id === p.id) ? alle.map(x => x.id === p.id ? p : x) : [...alle, p]; }),
       /* Det må alltid være en administrator igjen. */
       krevAdmin = (foer, etter, domene) => { if (foer.some(p => B.gyldigAdmin(p, domene)) && !etter.some(p => B.gyldigAdmin(p, domene))) throw new Error("Det må alltid være minst én administrator. Gi tilgangen til en annen først."); return etter; },
       /* Mappen til personen blir liggende. «Om meg»-utgaven som lå der, huskes, så personen ikke kommer tilbake av seg selv neste gang det hentes. */
@@ -308,7 +339,7 @@
     const gjenstaar = (alle, aar) => alle.filter(l => B.aar(l) <= aar && !B.laastAv(l) && B.steg(l) !== "ferdig");
     async function gjorFerdig(aar, dato, av) {
       if (!(aar < iAar())) throw new Error("Regnskapet kan gjøres ferdig når året er over.");
-      await motta({ tving: true }); // det som er sendt inn, men ikke hentet, skal med
+      const m = await motta({ tving: true }); if (m.feil.length) throw new Error("Året kan ikke låses ennå, for noe som er sendt inn, ble ikke hentet. Prøv igjen. Skjer det på nytt, må den som sendte inn, spørres, eller filen slettes i SharePoint.\n" + m.feil.join("\n"));
       const rest = async () => gjenstaar(await lister(), aar).length, mangler = n => new Error(n + (n === 1 ? " innsending" : " innsendinger") + " er ikke ferdig behandlet. Kontroller og betal først.");
       let n = await rest(); if (n) throw mangler(n);
       await lagOversikt(); // siste utgave av Excel-boken, før den låses
@@ -452,7 +483,7 @@
 
     /* Nytt bilag på noe som er sendt inn. Det legges i egen mappe, og kassererens app gir det nummeret til saken med T1, T2 … bak. Alt som er sendt inn fra før, står urørt. */
     async function leggTilBilag(id, sak, { blob, ...info }) {
-      const l = (await mine()).find(x => x.id === id); if (!l || !l.turer.some(t => t.id === sak)) throw new Error("Bare den som sendte inn, kan legge til bilag."); await krevAapent(l);
+      const l = (krevStorrelse(blob), await mine()).find(x => x.id === id); if (!l || !l.turer.some(t => t.id === sak)) throw new Error("Bare den som sendte inn, kan legge til bilag."); await krevAapent(l);
       const nyId = crypto.randomUUID(), f = await skriv(vedlegg + "/" + sak + "-" + nyId + (info.type === "image/jpeg" ? ".jpg" : ".pdf"), blob, info.type);
       await skrivJson(MIN + "tillegg/" + nyId + ".json", { ...info, id: nyId, liste: id, sak, fil: f.id }, null, "fail"); sistMottatt = 0; return (await mine()).find(x => x.id === id);
     }

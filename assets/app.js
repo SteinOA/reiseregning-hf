@@ -350,14 +350,14 @@ let forslag = [];
    #/tur/ny?ref=kjorebok-123&avreise=2026-12-10&hjemkomst=2026-12-10&fra=Fredrikstad&til=Sarpsborg&km=64&retur=1&arrangement=…&formal=…
    ref blir turens id, så samme tur ikke kan komme med to ganger. Ingenting lagres før brukeren lagrer. */
 async function hentTur(id, side, lenke) {
-  const ref = lenke.get("ref");
-  if (id === "ny" && /^[\w-]{1,60}$/.test(ref || "")) {
+  const r = lenke.get("ref") || "", ref = /^[\w-]{1,60}$/.test(r) && !(r in {}) ? r : "";
+  if (id === "ny" && ref) {
     if ((await Lager.mine()).some(l => l.turer.some(t => t.id === ref))) return tur = undefined;
     if (tur = await Lager.tur(ref)) { forslag = []; return tur; }
   }
   if (side === "utlegg" || side === "tapt") return tur = id === "ny" ? { id: crypto.randomUUID(), type: "utlegg", ...(side === "tapt" ? { tapt: true } : {}), avreise: idag(), passasjerer: [], kvitteringer: [] } : await Lager.tur(id);
   forslag = id === "ny" && !ref ? B.tidligere([...await Lager.turer(), ...(await Lager.mine()).flatMap(l => l.turer)], 8) : [];
-  tur = id === "ny" ? { id: /^[\w-]{1,60}$/.test(ref || "") ? ref : crypto.randomUUID(), avreise: idag(), hjemkomst: idag(), turRetur: true, passasjerer: [], kvitteringer: [] } : await Lager.tur(id);
+  tur = id === "ny" ? { id: ref || crypto.randomUUID(), avreise: idag(), hjemkomst: idag(), turRetur: true, passasjerer: [], kvitteringer: [] } : await Lager.tur(id);
   return tur;
 }
 /* Knappene nederst i skjemaet sier hva som faktisk blir sendt. Ligger det mer lagret fra før, blir det med. */
@@ -622,7 +622,7 @@ visKontakt(OPPSETT.kontakt);
 const bred = matchMedia("(min-width:1000px)"); bred.onchange = () => { if (!$("kasserer").hidden) kasserer(); };
 async function kasserer(behold) { // behold: innholdet ved siden av blir stående
   const detaljFoer = $("detalj").firstChild; // åpner kassereren et bilag mens listen hentes, blir det stående
-  settRoller(await Lager.personer().catch(e => { if (e.status === 403) return []; throw e; })); await Lager.ferdigeAar(); if (kanSe()) await hentNytt();
+  settRoller(await Lager.personer().catch(e => { if (e.status === 403) return []; throw e; })); await Lager.ferdigeAar(); if (kanSe()) await hentNytt().catch(e => meld("Nye innsendinger ble ikke hentet: " + e.message, true)); // listen vises uansett
   $("kassererdel").hidden = !kanSe(); $("testdel").hidden = !OPPSETT.test; if (!kanSe()) return;
   $("nyPerson").hidden = !erKasserer();
   const lister = (await Lager.lister()).sort((a, b) => b.id.localeCompare(a.id)), kontroll = lister.filter(l => B.steg(l) === "kontroll").reverse(), klare = lister.filter(l => B.steg(l) === "betal"), pp = Samleliste.perPerson(klare); // det som har ventet lengst, står øverst
@@ -634,12 +634,14 @@ async function kasserer(behold) { // behold: innholdet ved siden av blir ståend
   const belopFelt = l => l.sum.sum ? el("span", { className: "belop", textContent: B.visKr(l.sum.sum) }) : el("span", { className: "belop ikke" }, B.visKr(l.sum.forening), el("small", { textContent: "Skal ikke betales ut" }));
   // Hele boksen kan trykkes på. Avkryssingen og knappene inni gjør bare sitt eget.
   const heleRaden = (l, alle = [l]) => ({ saker: alle.map(x => x.id), className: "rad trykkbar" + (alle.some(x => x.id === vistId) ? " valgt" : ""), onclick: e => { if (e.target.closest("input,button,a")) return; visSendt(l); } });
+  // Navnet skriver folk selv. Adressen er mappen det kom fra, og kan ikke endres av den som sender inn.
+  const hvemFra = ll => [el("small", { textContent: "Fra " + [...new Set(ll.map(l => l.epost || l.eier))].join(", ") }), ...(ll.some(l => l.sum.sum && B.kontofeil(B.mottaker(l).konto)) ? [el("small", { className: "advarsel", textContent: "Kontonummeret er ikke gyldig. Sjekk det før du betaler." })] : [])];
   const bilagKnapp = l => el("button", { type: "button", className: "lenke", textContent: B.bilagene(l) ? "Bilag " + B.bilagene(l) : "Se bilaget", onclick: () => visSendt(l) });
   $("kontrollTittel").textContent = "1. Til kontroll" + (kontroll.length ? ` (${kontroll.length})` : "");
   $("tilKontroll").replaceChildren(...(kontroll.length ? kontroll.map(l => el("li", heleRaden(l), ...rute("tilKontroll", l.id, "Kontrollert: " + l.person.navn + ", " + B.bilagene(l)),
-    el("div", { className: "mid" }, navnKnapp(hvemNavn(l), l), el("small", { textContent: `Sendt ${B.visInnsendt(l)} · ${innhold(l)}` }), bilagTekst(l)), belopFelt(l))) : tomRad("Alt er kontrollert.")));
+    el("div", { className: "mid" }, navnKnapp(hvemNavn(l), l), el("small", { textContent: `Sendt ${B.visInnsendt(l)} · ${innhold(l)}` }), bilagTekst(l), ...hvemFra([l])), belopFelt(l))) : tomRad("Alt er kontrollert.")));
   $("personer").replaceChildren(...(pp.length ? pp.map(p => el("li", heleRaden(p.lister[0], p.lister), ...rute("personer", p.lister.map(l => l.id).sort().join(","), "Betalt: " + p.navn),
-    el("div", { className: "mid" }, navnKnapp(p.navn, p.lister[0]), el("small", { textContent: "Konto " + p.konto }), ...p.lister.map(p.lister.length > 1 ? bilagKnapp : bilagTekst)),
+    el("div", { className: "mid" }, navnKnapp(p.navn, p.lister[0]), el("small", { textContent: "Konto " + p.konto }), ...hvemFra(p.lister), ...p.lister.map(p.lister.length > 1 ? bilagKnapp : bilagTekst)),
     el("span", { className: "belop", textContent: B.visKr(p.sum) }))) : tomRad("Ingenting er klart til å betales.")));
   betalSum = new Map(pp.map(p => [p.lister.map(l => l.id).sort().join(","), p.sum])); visValgt();
   $("kassSum").textContent = B.visKr(klare.reduce((s, l) => s + l.sum.sum, 0));
@@ -667,7 +669,7 @@ async function kasserer(behold) { // behold: innholdet ved siden av blir ståend
   $("folk").replaceChildren(...(await (async () => { const alle = Samleliste.folk(lister, await Lager.personer()), fast = erAdmin() && !alle.some(p => B.gyldigAdmin(p, ADMIN.domene)); return alle.length ? alle.map(p => el("li", { className: "rad" },
     ...(p.id && erKasserer() ? [el("button", { type: "button", className: "btn endre", ariaLabel: "Endre navn og konto for " + p.navn, textContent: "Endre navn og konto", onclick: () => visPerson(p) })] : []),
     el("div", { className: "mid" }, el("strong", { textContent: p.navn + (erMeg(p) ? " (deg)" : "") + (B.gyldigAdmin(p, ADMIN.domene) || (fast && erMeg(p)) ? " · Administrator" : "") }), el("br"),
-      el("small", { textContent: !p.konto ? "Kontonummer mangler" : (B.kontofeil(p.konto) ? "Sjekk kontonummeret: " : "Konto ") + p.konto }), ...(erKasserer() && !p.egen ? [el("small", { textContent: p.epost ? "Har ikke tatt appen i bruk ennå. Husk tilgang til mappen i SharePoint." : "E-post mangler, så personen har ingen mappe og kan ikke bruke appen." })] : [])),
+      el("small", { textContent: !p.konto ? "Kontonummer mangler" : (B.kontofeil(p.konto) ? "Sjekk kontonummeret: " : "Konto ") + p.konto }), ...(erKasserer() && !p.egen ? [el("small", { textContent: p.epost && !harKonto(p.epost) ? "Adressen er ikke hos Hørselsforbundet, så personen kan ikke bruke appen." : p.epost ? "Har ikke tatt appen i bruk ennå. Husk tilgang til mappen i SharePoint." : "E-post mangler, så personen har ingen mappe og kan ikke bruke appen." })] : [])),
     rolleFelt(p, fast && erMeg(p)))) : tomRad("Ingen personer ennå."); })()));
 }
 /* Rollen ved navnet: rullegardin for administrator, ellers bare tekst. */
@@ -782,6 +784,7 @@ const synk = () => synker ||= (async () => {
 })().catch(e => { if (!$("kasserer").hidden) meld("Excel-boken for det nye året ble ikke laget: " + e.message, true); }).finally(() => { synker = null; });
 /* Personer som kassereren legger inn. De kommer rett inn i Excel-boken. */
 let personen;
+const harKonto = e => { const d = e.toLowerCase().split("@")[1] || ""; return d === OPPSETT.kontoer || d.endsWith("." + OPPSETT.kontoer); };
 const FELT = { navn: "folkNavn", konto: "folkKonto", telefon: "folkTelefon", adresse: "folkAdresse", postnr: "folkPost", sted: "folkSted", epost: "folkEpost" };
 function visPerson(p) {
   personen = p || null; const [postnr, sted] = B.postdeler(p?.poststed); for (const f in FELT) $(FELT[f]).value = { ...p, postnr, sted }[f] || ""; $("folkTittel").textContent = p ? "Endre person" : "Legg til person"; $("folkFjern").hidden = !p || !erAdmin(); /* kassereren kan legge til og endre, bare administrator kan fjerne */ $("folkFeil").textContent = ""; $("folkVindu").showModal();
@@ -794,9 +797,9 @@ async function lagreFolk(gjor, ferdig) {
 }
 $("folkSkjema").onsubmit = e => {
   e.preventDefault(); const v = {}; for (const f in FELT) v[f] = $(FELT[f]).value.replace(/\s+/g, " ").trim();
-  const feil = !v.navn ? "Skriv navnet." : v.konto && B.kontofeil(v.konto) || (v.epost && !/^\S+@\S+\.\S+$/.test(v.epost) ? "E-postadressen ser ikke riktig ut." : v.telefon && !B.telefon(v.telefon) ? "Telefonnummeret skal ha 8 siffer." : v.postnr && !/^\d{4}$/.test(v.postnr) ? "Postnummeret skal ha 4 siffer." : ""); $("folkFeil").textContent = feil; if (feil) return;
+  const feil = !v.navn ? "Skriv navnet." : v.konto && B.kontofeil(v.konto) || (v.epost && !/^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(v.epost) ? "E-postadressen ser ikke riktig ut." : v.telefon && !B.telefon(v.telefon) ? "Telefonnummeret skal ha 8 siffer." : v.postnr && !/^\d{4}$/.test(v.postnr) ? "Postnummeret skal ha 4 siffer." : ""); $("folkFeil").textContent = feil; if (feil) return;
   if (personen && roller(personen).includes("Administrator") && v.epost.toLowerCase() !== (personen.epost || "").toLowerCase() && (!erAdmin() || !B.kanAdmin({ ...personen, epost: v.epost }, ADMIN.domene))) { $("folkFeil").textContent = erAdmin() ? "En administrator må ha e-postadresse hos Hørselsforbundet." : "Bare en administrator kan endre e-postadressen til en administrator."; return; }
-  if (v.konto) v.konto = B.visKonto(v.konto); v.telefon = B.telefon(v.telefon); v.poststed = [v.postnr, v.sted].filter(Boolean).join(" "); delete v.postnr; delete v.sted; const { lister, ...gammel } = personen || { id: crypto.randomUUID() }; lagreFolk(() => Lager.lagrePersonen({ ...gammel, ...v }), v.navn + " er lagret." + (!personen && v.epost ? " Mappen er laget. Personen kan bruke appen når noen har gitt tilgang til mappen i SharePoint." : ""));
+  if (v.konto) v.konto = B.visKonto(v.konto); v.telefon = B.telefon(v.telefon); v.poststed = [v.postnr, v.sted].filter(Boolean).join(" "); delete v.postnr; delete v.sted; const { lister, ...gammel } = personen || { id: crypto.randomUUID() }; lagreFolk(() => Lager.lagrePersonen({ ...gammel, ...v }), v.navn + " er lagret." + (!personen && v.epost ? harKonto(v.epost) ? " Mappen er laget. Personen kan bruke appen når noen har gitt tilgang til mappen i SharePoint." : " Adressen er ikke hos Hørselsforbundet, så personen kan ikke bruke appen." : ""));
 };
 $("folkFjern").onclick = async () => {
   if (!erAdmin()) return;
@@ -997,7 +1000,7 @@ $("loggUt").onclick = () => M365.loggUt();
     addEventListener("hashchange", ute); ute(); return;
   }
   innlogget = true;
-  Lager = lagLager({ graf: M365.graf, hentFil: M365.hentFil, driveId: OPPSETT.driveId, mappeId: OPPSETT.mappeId, serie: OPPSETT.serie, bok: OPPSETT.bok, bruker: M365.epost(), gyldig: e => { const d = e.split("@")[1] || ""; return d === OPPSETT.kontoer || d.endsWith("." + OPPSETT.kontoer); }, excel: lagExcel,
+  Lager = lagLager({ graf: M365.graf, hentFil: M365.hentFil, driveId: OPPSETT.driveId, mappeId: OPPSETT.mappeId, serie: OPPSETT.serie, bok: OPPSETT.bok, bruker: M365.epost(), gyldig: harKonto, test: OPPSETT.test === true, excel: lagExcel,
     pdfer: (l, turer) => lagPdfer(l.person, turer, l.innsendt, l.klokken, l.mottaker),
     tilleggPdf: async (nr, info, blob, t) => ({ filnavn: B.bilagsfil(t, nr), pdf: new Blob([await ReisePdf.lagTillegg({ nr, dato: info.dato, kvittering: { type: info.type, bytes: await bytes(blob) } })], { type: "application/pdf" }) }),
     aapen: AapenBok({ graf: M365.graf, hentExcel: async () => { await hentExcel(); return ExcelJS; } }), dagen: t => B.naa(t ? new Date(t) : new Date()).dato });

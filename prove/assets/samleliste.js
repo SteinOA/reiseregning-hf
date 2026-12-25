@@ -15,11 +15,11 @@
     return [...m.values()].sort((a, b) => a.navn.localeCompare(b.navn, "nb"));
   }
 
-  /* Alle personer: de kassereren har lagt inn, og de som har sendt inn noe. Kobles på e-post, ellers på navn. Det personen selv har skrevet i «Om meg» (egen) gjelder, ellers siste innsending. */
+  /* Alle personer: de kassereren har lagt inn, og de som har sendt inn noe. Kobles på e-post. Navnet brukes bare når ingen adresse finnes, ellers kunne noen skrive en annens navn og få sin konto inn på den andre. Det personen selv har skrevet i «Om meg» (egen) gjelder, ellers siste innsending. */
   function folk(lister, register = []) {
     const n = t => (t || "").replace(/\s+/g, " ").trim().toLowerCase(), ut = register.map(p => ({ ...p, lister: [] }));
     for (const l of [...lister].sort((a, b) => b.innsendt.localeCompare(a.innsendt) || (b.klokken || "").localeCompare(a.klokken || ""))) {
-      let p = ut.find(p => l.eier && p.lister.some(x => x.eier === l.eier)) || ut.find(p => p.epost && n(p.epost) === n(l.epost)) || ut.find(p => n(p.navn) === n(l.person.navn) && !(p.epost && l.epost) && !(l.eier && p.lister.some(x => x.eier)));
+      let p = ut.find(p => l.eier && p.lister.some(x => x.eier === l.eier)) || ut.find(p => p.epost && n(p.epost) === n(l.epost)) || (!l.eier && ut.find(p => n(p.navn) === n(l.person.navn) && !(p.epost && l.epost)));
       if (!p) ut.push(p = { ...l.person, epost: l.epost || "", lister: [] });
       if (!p.lister.length) for (const f of ["konto", "telefon", "adresse", "poststed"]) p[f] = (p.egen && p[f]) || l.person[f] || p[f];
       p.lister.push(l);

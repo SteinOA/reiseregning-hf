@@ -169,11 +169,12 @@
     return { knapp: "Send inn alt", sendt: "Alt er sendt inn.", din: "reiseregningen og kvittering" + (fl ? "ene dine" : "en din"), navn: "reiseregning og kvittering" + (fl ? "er" : "") };
   }
   /* Kassereren kan merke en tur eller kvittering som ikke godkjent. Den står igjen med bilagsnummer, men teller ikke i summene. */
-  const avvist = (l, t) => (l.avvist || {})[t.id];
+  const merket = (o, id) => o && Object.hasOwn(o, id) ? o[id] : undefined; // aldri arvede navn, som «constructor»
+  const avvist = (l, t) => merket(l.avvist, t.id);
   const godkjente = (l, turer = l.turer) => turer.filter(t => !avvist(l, t));
   const TOM = { km10: 0, passKm10: 0, kjoring: 0, passasjer: 0, bom: 0, parkering: 0, mat: 0, overnatting: 0, annet: 0, poster: [], utlegg: 0, forening: 0, sum: 0 };
   /* Kassererens gang: først kontrolleres alt i innsendingen (det som ikke er godkjent, trenger ingen hake), så er den klar til å betales, så er den ferdig. */
-  const kontrollert = l => godkjente(l).every(t => (l.kontroll || {})[t.id]);
+  const kontrollert = l => godkjente(l).every(t => merket(l.kontroll, t.id));
   const steg = l => l.utbetalt ? "ferdig" : !kontrollert(l) ? "kontroll" : l.sum.sum ? "betal" : "ferdig";
   const beregnSak = (l, t) => avvist(l, t) ? TOM : beregnTur(t);
   const status = l => l.utbetalt ? "Utbetalt" : l.sum.sum ? "Til utbetaling" : l.avvist && l.turer.length && !godkjente(l).length ? "Ikke godkjent" : "Bare kvittering";

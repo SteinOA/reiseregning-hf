@@ -147,3 +147,5 @@ details.kopi{margin-top:12px}details.kopi summary{cursor:pointer;min-height:44px
 #sporTekst input[type=date]{margin-top:8px}#regnBoks[hidden]{display:none}
 .trykkbar{cursor:pointer}.trykkbar:hover{background:var(--soft)}.trykkbar.valgt{background:var(--soft);box-shadow:inset 4px 0 0 #14465a}
 #sporTekst textarea{display:block;width:100%;margin-top:10px;font:inherit;padding:10px;border:1px solid #6b7c85;border-radius:8px;resize:vertical}#sporTekst .epostvalg{display:flex;gap:12px;align-items:flex-start;margin-top:14px}#sporTekst .epostvalg input{width:26px;height:26px;flex:none;margin:0}#sporTekst{white-space:pre-line}
+
+.mid small.advarsel{color:#b3261e;font-weight:700}
