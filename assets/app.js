@@ -753,6 +753,7 @@ async function visArk(aar) {
   $("arkFaner").replaceChildren(); $("arkPlass").textContent = "Henter arket …";
   try {
     const alle = await Lager.lister(), bytes = await lagExcel(alle, await Lager.personer(), await Lager.avstemming(), aar, false, true), bok = new ExcelJS.Workbook(); await bok.xlsx.load(bytes);
+    for (const w of bok.worksheets) w.getCell("B3").value = "Bare til å lese. Alt kommer fra appen.";
     if ($("arkVindu").open && $("arkAar").value === aar) Visning.vis(bok, $("arkFaner"), $("arkPlass"), OPPSETT.farge);
   } catch (e) { $("arkPlass").textContent = "Arket kunne ikke vises: " + e.message; }
 }

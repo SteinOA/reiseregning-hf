@@ -28,11 +28,13 @@
         const td = tr.insertCell(), v = tekst(c.value, c.numFmt), f = c.font || {}, a = c.alignment || {}; if (v) noe = true;
         if (c.isMerged) { let kb = 0, hb = 1; for (const x of kol) if (rad.getCell(x).isMerged && rad.getCell(x).master.address === c.address) kb++; while (ark.getCell(r + hb, k).isMerged && ark.getCell(r + hb, k).master.address === c.address) hb++; td.colSpan = kb || 1; td.rowSpan = hb; }
         if (c.value && c.value.hyperlink && trygg(c.value.hyperlink)) { const l = document.createElement("a"); l.href = c.value.hyperlink; l.target = "_blank"; l.rel = "noopener"; l.textContent = v; td.append(l); } else td.textContent = v;
+        if (typeof c.value === "string" && !a.wrapText && !["right", "center"].includes(a.horizontal)) td.dataset.fri = "1";
         const bak = c.fill && c.fill.type === "pattern" && c.fill.pattern === "solid" ? farge(c.fill.fgColor) : "", st = STATUS[v];
         td.style.background = bak || (st ? st[0] === "#1B4F8F" ? blaa : st[0] : ""); td.style.color = !bak && st ? st[1] : farge(f.color);
         if (f.bold) td.style.fontWeight = "700"; if (f.italic) td.style.fontStyle = "italic"; if (f.size > 14) td.style.fontSize = Math.min(f.size * 1.1, 24) + "px";
         td.style.textAlign = { right: "right", center: "center" }[a.horizontal] || (typeof c.value === "number" ? "right" : "left"); if (c.border && c.border.bottom) td.style.borderBottom = "1px solid #D5DEEA";
       }
+      [...tr.cells].forEach((td, i, alle) => { if (td.dataset.fri && (!alle[i + 1] || !alle[i + 1].textContent)) td.style.whiteSpace = "nowrap"; }); // som i Excel: teksten går ut over tomme ruter
       if (!noe) tr.className = "luft";
     }
     return t;
