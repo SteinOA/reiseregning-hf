@@ -128,3 +128,5 @@ input.velg{width:28px;height:28px;flex:none;margin:0 12px 0 0;accent-color:var(-
 details.roller .btn.ferdig{width:100%;min-height:44px;margin:4px 0 0}
 /* Åpen rolleboks er en del av raden, så hele boksen alltid kan nås, også for den nederste på listen */
 #folk .rad:has(details.roller[open]){flex-wrap:wrap}details.roller[open]{flex:1 0 100%;max-width:100%;scroll-margin:12px 0 100px}details.roller[open] summary{max-width:none}details.roller>div{position:static;max-width:none;box-shadow:none}
+/* Verv og tilgang */
+#folk .btn.endre{width:7rem;line-height:1.25}details.roller summary{line-height:1.35}details.roller summary>span{flex:1}details.roller small{display:block;font-weight:400}details.roller>div>strong{margin-top:6px}details.roller label>span{min-width:0}

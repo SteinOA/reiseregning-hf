@@ -629,8 +629,8 @@ async function kasserer(behold) { // behold: innholdet ved siden av blir ståend
   M365.graf("GET", "/drives/" + OPPSETT.driveId + "/items/" + OPPSETT.mappeId + "?$select=webUrl").then(m => { $("aapneMappe").href = m.webUrl; $("aapneMappe").hidden = false; }, () => {});
   synk();
   $("folk").replaceChildren(...(await (async () => { const alle = Samleliste.folk(lister, await Lager.personer()); return alle.length ? alle.map(p => el("li", { className: "rad" },
-    ...(p.id && erKasserer() ? [el("button", { type: "button", className: "btn endre", ariaLabel: "Endre " + p.navn, textContent: "Endre", onclick: () => visPerson(p) })] : []),
-    el("div", { className: "mid" }, el("strong", { textContent: p.navn + (OPPSETT.kasserere.includes((p.epost || "").toLowerCase()) ? " · Administrator" : "") }), el("br"),
+    ...(p.id && erKasserer() ? [el("button", { type: "button", className: "btn endre", ariaLabel: "Endre navn og konto for " + p.navn, textContent: "Endre navn og konto", onclick: () => visPerson(p) })] : []),
+    el("div", { className: "mid" }, el("strong", { textContent: p.navn + (erMeg(p) ? " (deg)" : "") + (OPPSETT.kasserere.includes((p.epost || "").toLowerCase()) ? " · Administrator" : "") }), el("br"),
       el("small", { textContent: !p.konto ? "Kontonummer mangler" : (B.kontofeil(p.konto) ? "Sjekk kontonummeret: " : "Konto ") + p.konto })),
     rolleFelt(p))) : tomRad("Ingen personer ennå."); })()));
 }
@@ -642,11 +642,13 @@ const lukkRoller = () => { aapenRolle = null; for (const d of document.querySele
 document.addEventListener("click", e => { if (aapenRolle && !e.target.closest("details.roller")) lukkRoller(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && aapenRolle) lukkRoller(); });
 function rolleFelt(p) {
-  const har = roller(p), tekst = har.length ? har.join(", ") : "Ingen rolle";
+  const har = roller(p), tekst = har.length ? har.join(", ") : "Ikke valgt";
   if (!p.id || !M365.erKasserer()) return el("span", { className: "rolle", textContent: har.join(", ") });
   // Gardin med avkrysning: én person kan ha flere roller, for eksempel både leder og kasserer.
-  const bokser = ROLLER.map(r => el("label", {}, el("input", { type: "checkbox", value: r, checked: har.includes(r) }), " " + r));
-  const gardin = el("details", { className: "roller", open: aapenRolle === p.id, ontoggle: () => { if (!gardin.isConnected) return; if (gardin.open) { if (aapenRolle !== p.id) { aapenRolle = p.id; gardin.scrollIntoView({ block: "nearest" }); } } else if (aapenRolle === p.id) aapenRolle = null; } }, el("summary", { textContent: tekst, ariaLabel: "Roller for " + p.navn + ": " + tekst }), el("div", {}, ...bokser, el("button", { type: "button", className: "btn hoved ferdig", textContent: "Ferdig", onclick: () => lukkRoller() })));
+  const TILGANG = { Kasserer: "kan gjøre alt, og får e-post når noen sender inn", Revisor: "kan se alt, men ikke endre noe" }; // de andre rollene er bare verv
+  const bokser = ROLLER.map(r => el("label", {}, el("input", { type: "checkbox", value: r, checked: har.includes(r) }), el("span", {}, r, ...(TILGANG[r] ? [el("small", { textContent: TILGANG[r] })] : []))));
+  const gruppe = (navn, med) => [el("strong", { textContent: navn }), ...bokser.filter((b, i) => !!TILGANG[ROLLER[i]] === med)];
+  const gardin = el("details", { className: "roller", open: aapenRolle === p.id, ontoggle: () => { if (!gardin.isConnected) return; if (gardin.open) { if (aapenRolle !== p.id) { aapenRolle = p.id; gardin.scrollIntoView({ block: "nearest" }); } } else if (aapenRolle === p.id) aapenRolle = null; } }, el("summary", { ariaLabel: "Verv og tilgang for " + p.navn + ": " + tekst }, el("span", {}, el("small", { textContent: "Verv og tilgang" }), tekst)), el("div", {}, ...gruppe("Verv", false), ...gruppe("Tilgang til kassererdelen", true), el("button", { type: "button", className: "btn hoved ferdig", textContent: "Ferdig", onclick: () => lukkRoller() })));
   for (const b of bokser) b.firstChild.onchange = () => {
     const nye = ROLLER.filter((r, i) => bokser[i].firstChild.checked), { lister, rolle, ...person } = p;
     lagreFolk(() => Lager.lagrePersonen({ ...person, roller: nye, kasserer: nye.includes("Kasserer") }), nye.length ? p.navn + ": " + nye.join(", ").toLowerCase() + "." : "Rollene til " + p.navn + " er fjernet.");
