@@ -23,7 +23,7 @@
     const drev = "/drives/" + driveId, R = "Regnskap/", FELLES = "Felles/", P = e => "Personer/" + e + "/Appdata/", MIN = P(bruker), kladder = MIN + "kladder", vedlegg = MIN + "kvitteringer", innsendt = R + "Appdata/innsendt";
     const sti = s => drev + "/items/" + mappeId + ":/" + s.split("/").map(d => { if (!d || d === "." || d === "..") throw nekt(); return encodeURIComponent(d); }).join("/");
     // Navn og ID-er som står i filene i mappen, kan andre ha endret. De brukes bare når fila faktisk ligger der den skal.
-    const MB = 1048576, FORSTOR = MB * 25;
+    const MB = 1048576, FORSTOR = MB * 25, MAKSSUM = MB * 150;
     const nekt = () => Object.assign(new Error("Fila ligger ikke der den skal, og blir ikke brukt."), { status: 403 });
     const ellers = (verdi, ...koder) => e => { if (koder.includes(e.status)) return verdi; throw e; };
     const post = s => graf("GET", sti(s)).catch(ellers(null, 404));
@@ -150,6 +150,7 @@
     /* ===== Innsending ===== Alt legges i egen mappe. Når <id>.json er skrevet, er det sendt inn. lag(turer) gir { samlet: { pdf, filnavn } }.
        Kvitteringene blir liggende der de er, så kassererens app kan lage PDF-ene med bilagsnummer. */
     async function sendInn(liste, lag) {
+      if (liste.turer.reduce((n, t) => n + t.kvitteringer.reduce((m, k) => m + (k.blob?.size || 0), 0), 0) > MAKSSUM) throw new Error("Kvitteringene er til sammen for store. Gjør PDF-ene mindre, eller slett noen og før dem på nytt etterpå.");
       const { samlet } = await lag(liste.turer), navn = MIN + "sendt/" + liste.id, pdf = await skriv(navn + ".pdf", samlet.pdf, "application/pdf");
       const ferdig = { ...liste, turer: liste.turer.map(({ nr, ...t }) => B.frysSats({ ...t, kvitteringer: t.kvitteringer.map(({ navn, type, fil }) => ({ navn, type, fil })) })), eier: bruker, filnavn: filnavn(samlet.filnavn), pdf: { id: pdf.id, adresse: pdf.webUrl } };
       // Alt etter denne er rydding.
@@ -164,14 +165,24 @@
 
     /* ===== Mottak ===== Kjøres når kassereren åpner appen. Bare én om gangen, ellers kunne to ha tatt hvert sitt nummer til samme bilag.
        Det som ligger i en personmappe, kan personen selv ha endret. Derfor hentes bare kjente felt, eieren er alltid mappen det ligger i, og summen regnes på nytt. */
-    let sistMottatt = 0, mottar = null;
+    let sistMottatt = 0, mottar = null, sisteRader = []; const dubletter = new Set();
     async function motta({ tving = false, underveis } = {}) {
       while (mottar) { const m = await mottar.catch(() => null); if (!tving && m) return { ...m, nye: 0 }; } // appen holder alt på: vent på den
-      if (!tving && Date.now() - sistMottatt < 60000) return { nye: 0, feil: [] };
+      if (!tving && Date.now() - sistMottatt < 60000) return { nye: 0, feil: [], rader: sisteRader };
       mottar = hentInn(underveis, tving); try { return await mottar; } finally { mottar = null; }
     }
     /* Går nettleseren ned mens noe hentes, står det i sperren hva det var. Skjer det to ganger med det samme, hoppes det over i en uke, så resten kommer inn. */
     const STOPPET = R + "Appdata/stoppet.json", SKADET = "En innsending er skadet og ble ikke hentet.";
+    async function endreStoppet(endre) {
+      for (let i = 0; i < 6; i++) {
+        const p = await post(STOPPET), ny = endre(p ? await lesJson(p) : {});
+        try { await skrivJson(STOPPET, ny, p && p.eTag, p ? null : "fail"); return ny; } catch (e) { if (e.status !== 409 && e.status !== 412) throw e; await vent(200 * i); }
+      }
+      throw new Error("Det ble ikke lagret. Prøv igjen.");
+    }
+    /* Kassereren velger selv: prøve en fil på nytt, eller legge den til side. Filen blir liggende hos den som sendte den. Endres den, kommer den fram igjen. */
+    const provIgjen = async henter => { await endreStoppet(({ [henter]: _, ...x }) => x); sistMottatt = 0; };
+    const leggTilSide = async (rad, dato, av) => { await endreStoppet(x => ({ ...x, [rad.henter]: { tilSide: rad.eTag, dato, av } })); sistMottatt = 0; };
     async function hentInn(underveis = () => {}, tving) {
       const laas = R + "Appdata/mottar.json"; let min, avbrutt;
       for (let i = 0; !min; i++) {
@@ -183,38 +194,41 @@
           else await vent(3000);
         }
       }
-      const feil = []; let nye = 0;
+      const rader = []; let nye = 0, henter, pust = Promise.resolve();
+      // Sperren holdes i live mens noe stort hentes, så ingen andre tror at den er forlatt.
+      const puls = setInterval(() => { pust = pust.then(() => skrivJson(laas, { bruker, henter })).catch(() => {}); }, 40000);
       try {
         const sp = await post(STOPPET); let stoppet = sp ? await lesJson(sp) : {};
-        if (avbrutt) { stoppet = { ...stoppet, [avbrutt]: { n: (stoppet[avbrutt]?.n || 0) + 1, dato: dagen() } }; await skrivJson(STOPPET, stoppet); }
+        if (avbrutt) stoppet = await endreStoppet(x => ({ ...x, [avbrutt]: { ...x[avbrutt], n: (x[avbrutt]?.n || 0) + 1, dato: dagen() } }));
+        const nokkel = (e, p, hva) => e + "/" + hva + "/" + p.name, borte = (e, p, hva) => stoppet[nokkel(e, p, hva)]?.tilSide === p.eTag || dubletter.has(p.id + p.eTag);
         const start = async (e, p, hva) => {
-          const henter = e + "/" + hva + "/" + p.name, x = stoppet[henter]; if (x?.n >= 2 && Date.parse(dagen()) - Date.parse(x.dato) < 7 * 864e5) throw new Error("En fil har stoppet appen to ganger og hoppes over: " + p.name);
-          if (p.size > MB) throw new Error(SKADET); await skrivJson(laas, { bruker, henter }); const [o] = await lesAlle([p]); if (!o || typeof o !== "object") throw new Error(SKADET); return o;
+          const n = nokkel(e, p, hva), x = stoppet[n]; if (x?.n >= 2 && Date.parse(dagen()) - Date.parse(x.dato) < 7 * 864e5) throw new Error("Appen stoppet to ganger da dette ble hentet, så det hoppes over.");
+          if (p.size > MB) throw new Error(SKADET); henter = n; await pust; await skrivJson(laas, { bruker, henter }); const [o] = await lesAlle([p]); if (!o || typeof o !== "object") throw new Error(SKADET); return o;
         };
         await ferdigeAar(); await satser(); await mapperTilAlle();
         const folk = (await filerI("Personer")).filter(f => f.folder && gyldigMappe(f.name)).map(f => f.name), fasit = new Map((await lister()).map(l => [l.id, l])), ventende = [];
         // En skadet fil hos én person skal aldri stoppe de andre. Derfor tas hver person og hver fil for seg.
-        const hver = async (e, gjor) => { try { await gjor(); } catch (x) { feil.push(e + ": " + (x instanceof SyntaxError ? SKADET : x.message)); } };
-        const hoyst = (e, l) => { if (l.length > 200) feil.push(e + ": Har svært mange nye filer. Resten hentes neste gang."); return l.slice(0, 200); };
+        const hver = async (e, gjor, p, hva, laaser = () => true) => { try { await gjor(); } catch (x) { rader.push({ hvem: e, tekst: x instanceof SyntaxError ? SKADET : x.message, laaser: laaser(), ...(p ? { fil: p.name, henter: nokkel(e, p, hva), eTag: p.eTag } : {}) }); } };
+        const hoyst = (e, l) => { if (l.length > 200) rader.push({ hvem: e, tekst: "Har svært mange nye filer. Resten hentes neste gang.", laaser: true }); return l.slice(0, 200); };
         for (const e of folk) {
-          await hver(e, () => taImotPerson(e));
-          await hver(e, async () => { for (const p of hoyst(e, (await mappe(P(e) + "sendt")).filter(p => fasit.get(p.name.slice(0, -5))?.eier !== e))) ventende.push({ e, p }); });
+          const om = await post(P(e) + "person.json").catch(() => null); if (om && !borte(e, om, "meg")) await hver(e, () => taImotPerson(e, om, () => start(e, om, "meg")), om, "meg", () => false);
+          await hver(e, async () => { for (const p of hoyst(e, (await mappe(P(e) + "sendt")).filter(p => fasit.get(p.name.slice(0, -5))?.eier !== e && !borte(e, p, "sendt")))) ventende.push({ e, p }); });
         }
         ventende.sort((a, b) => a.p.name.localeCompare(b.p.name)); // i den rekkefølgen de ble sendt inn
         for (const [i, { e, p }] of ventende.entries()) await hver(e, async () => {
-          underveis(i + 1, ventende.length); const l = await taImot(e, await start(e, p, "sendt"), p, fasit); if (l) { fasit.set(l.id, l); nye++; }
-        });
+          underveis(i + 1, ventende.length); const l = await taImot(e, await start(e, p, "sendt"), p, fasit); if (l) { fasit.set(l.id, l); nye++; } else dubletter.add(p.id + p.eTag);
+        }, p, "sendt");
         for (const e of folk) await hver(e, async () => {
           const har = new Set([...fasit.values()].filter(l => l.eier === e).flatMap(l => (l.tillegg || []).map(y => y.id + ".json")));
-          for (const p of hoyst(e, (await mappe(P(e) + "tillegg")).filter(p => !har.has(p.name)))) await hver(e, async () => {
-            const x = await start(e, p, "tillegg"), l = fasit.get(x.liste); if (x.id + ".json" !== p.name) throw new Error("Et ekstra bilag er skadet og ble ikke hentet."); if (l && l.eier === e) { fasit.set(l.id, await taImotTillegg(e, x)); nye++; }
-          });
+          for (const p of hoyst(e, (await mappe(P(e) + "tillegg")).filter(p => !har.has(p.name) && !borte(e, p, "tillegg")))) { let l; await hver(e, async () => {
+            const x = await start(e, p, "tillegg"); l = fasit.get(x.liste); if (x.id + ".json" !== p.name) throw new Error("Et ekstra bilag er skadet og ble ikke hentet."); if (l && l.eier === e) { fasit.set(l.id, await taImotTillegg(e, x)); nye++; }
+          }, p, "tillegg", () => !!l && l.eier === e && !B.laastAv(l)); }
         });
-        await skrivJson(laas, { bruker }); await speilAlle(); for (const e of folk) await ryddSendt(e).catch(() => {}); sistMottatt = Date.now();
-      } finally { await slettId(min.id).catch(() => {}); }
-      return { nye, feil };
+        henter = undefined; await pust; await skrivJson(laas, { bruker }); await speilAlle(); for (const e of folk) await ryddSendt(e).catch(() => {}); sistMottatt = Date.now(); sisteRader = rader;
+      } finally { clearInterval(puls); await pust; await slettId(min.id).catch(() => {}); }
+      return { nye, rader, feil: rader.map(r => r.hvem + ": " + r.tekst + (r.fil ? " (" + r.fil + ")" : "")) };
     }
-    const gyldigMappe = e => /^[\w.+@-]+$/.test(e || "") && !/^\.+$/.test(e) && gyldig(e), DATO = /^\d{4}-\d\d-\d\d$/, erId = t => typeof t === "string" && /^[\w-]{1,120}$/.test(t) && !(t in {}), ekteDato = d => typeof d === "string" && DATO.test(d) && !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().startsWith(d), tekst = (t, n = 200) => String(t ?? "").slice(0, n);
+    const gyldigMappe = e => /^[\w.+@-]+$/.test(e || "") && !/^\.+$/.test(e) && gyldig(e), DATO = /^\d{4}-\d\d-\d\d$/, erId = t => typeof t === "string" && /^[\w-]{1,120}$/.test(t) && !(t in {}), ekteDato = d => typeof d === "string" && DATO.test(d) && !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().startsWith(d), tekst = (t, n = 200) => { const s = String(t ?? "").slice(0, n); return s.toWellFormed ? s.toWellFormed() : s; };
     const TEKSTER = ["hjemkomst", "arrangement", "formal", "fra", "til", "km", "omkjoring", "bom", "parkering", "mat", "overnatting", "annet1hva", "annet1", "annet2hva", "annet2", "belop", "kort", "kortEier", "kortKonto", "timer", "timelonn"];
     /* Bare feltene skjemaet har. Sats, nummer og PDF kommer aldri fra den som sender inn. */
     const rens = t => ({ id: t.id, ...(t.type === "utlegg" ? { type: "utlegg" } : {}), avreise: t.avreise, ...Object.fromEntries(TEKSTER.filter(f => t[f] !== undefined).map(f => [f, tekst(t[f], 500)])), ...(t.tapt === true ? { tapt: true } : {}), ...(t.annenKonto === true ? { annenKonto: true } : {}), ...(t.type === "utlegg" ? {} : { turRetur: t.turRetur === true }),
@@ -226,8 +240,9 @@
       const brukt = new Set([...fasit.values()].filter(l => l.eier === e).flatMap(l => l.turer.map(t => t.id))), turene = liste.filter(t => !brukt.has(t.id)).map(rens); if (!turene.length) return null; // samme tur sendt fra to enheter hentes bare én gang
       const person = Object.fromEntries(["navn", "adresse", "poststed", "telefon", "konto"].map(f => [f, tekst(x.person?.[f])]));
       // Datoen skal være den dagen filen kom til SharePoint, så ingen kan flytte noe til et annet år.
-      const kom = fil.createdDateTime && dagen(fil.createdDateTime), innsendtDato = kom && Math.abs(Date.parse(kom) - Date.parse(x.innsendt)) > 864e5 ? kom : x.innsendt;
-      const sum = B.beregnListe(turene), til = turene.map(B.mottakerFor), mottaker = til[0]; if (til.some(m => m?.navn !== mottaker?.navn || m?.konto !== mottaker?.konto)) throw new Error(SKADET); // én mottaker per innsending
+      const kom = fil.createdDateTime && dagen([fil.createdDateTime, fil.lastModifiedDateTime || ""].sort().at(-1)), innsendtDato = kom && Math.abs(Date.parse(kom) - Date.parse(x.innsendt)) > 864e5 ? kom : x.innsendt;
+      const sum = B.beregnListe(turene), til = turene.map(B.mottakerFor), mottaker = til[0]; if (til.some(m => B.mottakerNokkel(m) !== B.mottakerNokkel(mottaker)) || !person.navn.trim() || turene.some(t => !t.arrangement?.trim())) throw new Error(SKADET); // én mottaker per innsending
+      turene.forEach(t => B.bilagsfil(t, "0")); const brukes = new Set(kv), stort = kv.length ? (await filerI(P(e) + "kvitteringer")).filter(f => brukes.has(f.id)).reduce((n, f) => n + (f.size || 0), 0) : 0; if (stort > MAKSSUM) throw new Error("Kvitteringene er til sammen for store til å hentes.");
       const medBilder = []; for (const t of turene) medBilder.push(await medFiler(t, e));
       let l = B.medBokaar({ id, innsendt: innsendtDato, klokken: tekst(x.klokken, 5), person, ...(mottaker ? { mottaker } : {}), utbetalt: "", test: test ?? x.test === true, eier: e, epost: e, turer: medBilder.map(t => B.frysSats(t)) }); // er året låst, havner den i året den er sendt inn
       if (new Set(l.turer.map(t => B.bilagsaar(t, l.innsendt))).size > 1) l = { ...l, bokaar: l.innsendt.slice(0, 4) };
@@ -253,10 +268,10 @@
       throw new Error("Et ekstra bilag ble ikke hentet. Prøv igjen.");
     }
     /* «Om meg» i personmappen kommer i personlisten når det er endret. Personen finnes bare på adressen mappen har, så ingen kan skrive over en annen eller gi seg selv tilgang. */
-    async function taImotPerson(e) {
-      const p = await post(P(e) + "person.json"); if (!p) return; const er = alle => alle.findIndex(x => smaa(x.epost) === smaa(e)), naa = await personer(); if (naa[er(naa)]?.merke === p.eTag) return;
+    async function taImotPerson(e, p, les) {
+      const er = alle => alle.findIndex(x => smaa(x.epost) === smaa(e)), naa = await personer(); if (naa[er(naa)]?.merke === p.eTag) return;
       if (er(naa) < 0) { const f = await post(FJERNET); if (f && (await lesJson(f))[smaa(e)] === p.eTag) return; }
-      const x = await lesJson(p), felt = Object.fromEntries(["navn", "adresse", "poststed", "telefon", "konto"].map(f => [f, tekst(x[f])])); if (!felt.navn) return;
+      const x = await les(), felt = Object.fromEntries(["navn", "adresse", "poststed", "telefon", "konto"].map(f => [f, tekst(x[f])])); if (!felt.navn) return;
       await endrePersoner(alle => { const i = er(alle), ny = { ...(alle[i] || { id: crypto.randomUUID() }), ...felt, epost: e, egen: true, merke: p.eTag }; return i < 0 ? [...alle, ny] : alle.with(i, ny); });
     }
     /* Alle med gyldig adresse i personlisten får en mappe. Den er stengt for andre enn kassereren til tilgangen er satt i SharePoint. */
@@ -270,7 +285,7 @@
     /* ===== Kopien hos den som sendte inn ===== Hver endring kassereren gjør, skrives til status/ i personens mappe. «merke» er utgaven den er laget av.
        Går det galt, rettes det neste gang kassereren åpner appen. */
     async function speil(l, merke) {
-      if (!gyldigMappe(l.eier)) return; const navn = P(l.eier) + "status/" + l.id + ".json", p = await post(navn), foer = p && await lesJson(p); if (foer?.merke === merke) return;
+      if (!gyldigMappe(l.eier)) return; const navn = P(l.eier) + "status/" + l.id + ".json", p = await post(navn), foer = p && p.size > MB ? null : p && await lesJson(p).catch(e => { if (e instanceof SyntaxError) return null; throw e; }); if (foer?.merke === merke) return; // er filen ødelagt, skrives den på nytt
       const kopier = { ...foer?.kopier }, bilag = "Personer/" + l.eier + "/Bilag/" + aarFor(l) + "/";
       const kopi = async ref => { if (!ref?.id) return ref; if (!kopier[ref.id]) { const f = await pdfFil(ref.id, regnskapSteder()), ny = await skriv(bilag + f.name, await hentFil(f["@microsoft.graph.downloadUrl"]), "application/pdf"); kopier[ref.id] = { id: ny.id, adresse: ny.webUrl }; } return kopier[ref.id]; };
       const pdf = await kopi(l.pdf), tillegg = []; for (const x of l.tillegg || []) tillegg.push({ ...x, pdf: await kopi(x.pdf) });
@@ -282,7 +297,7 @@
     /* PDF-en uten nummer slettes når den med nummer ligger i Bilag, så personen bare har én. Det som ble sendt inn, står fortsatt i sendt/<id>.json, med kvitteringsbildene. */
     async function ryddSendt(e) {
       const gamle = (await filerI(P(e) + "sendt")).filter(f => /\.pdf$/i.test(f.name)); if (!gamle.length) return;
-      const status = new Map((await lesAlle(await mappe(P(e) + "status"))).map(l => [l.id, l])), nye = new Set((await Promise.all(aarene().map(a => filerI("Personer/" + e + "/Bilag/" + a)))).flat().map(f => f.id));
+      const status = new Map((await lesAlle((await mappe(P(e) + "status")).filter(p => !(p.size > MB)))).map(l => [l?.id, l])), nye = new Set((await Promise.all(aarene().map(a => filerI("Personer/" + e + "/Bilag/" + a)))).flat().map(f => f.id));
       for (const f of gamle) if (nye.has(status.get(f.name.slice(0, -4))?.pdf?.id)) await slettId(f.id);
     }
     const speilet = new Set(); let speiling = Promise.resolve();
@@ -303,7 +318,10 @@
       }
       throw new Error("Personen ble ikke lagret. Prøv igjen.");
     }
-    const lagrePersonen = p => endrePersoner(alle => { const annen = smaa(p.epost) && alle.find(x => x.id !== p.id && smaa(x.epost) === smaa(p.epost)); if (annen) throw new Error(annen.navn + " har allerede denne e-postadressen."); return alle.some(x => x.id === p.id) ? alle.map(x => x.id === p.id ? p : x) : [...alle, p]; }),
+    const lagrePersonen = p => endrePersoner(alle => { const annen = smaa(p.epost) && alle.find(x => x.id !== p.id && smaa(x.epost) === smaa(p.epost)); 
+      // Personen sto i listen uten adresse, og har siden fylt ut «Om meg» selv. Da er det samme person, og de to slås sammen.
+      const foer = alle.find(x => x.id === p.id); if (annen?.egen && foer && !foer.epost) return alle.filter(x => x !== annen).map(x => x === foer ? { ...p, ...Object.fromEntries(["navn", "adresse", "poststed", "telefon", "konto"].filter(f => annen[f]).map(f => [f, annen[f]])), epost: annen.epost, egen: true, merke: annen.merke, ...(foer.roller || annen.roller ? { roller: [...new Set([...foer.roller || [], ...annen.roller || []])] } : {}), ...(annen.bruker ? { bruker: annen.bruker } : {}) } : x);
+      if (annen) throw new Error(annen.navn + " har allerede denne e-postadressen."); return alle.some(x => x.id === p.id) ? alle.map(x => x.id === p.id ? p : x) : [...alle, p]; }),
       /* Det må alltid være en administrator igjen. */
       krevAdmin = (foer, etter, domene) => { if (foer.some(p => B.gyldigAdmin(p, domene)) && !etter.some(p => B.gyldigAdmin(p, domene))) throw new Error("Det må alltid være minst én administrator. Gi tilgangen til en annen først."); return etter; },
       /* Mappen til personen blir liggende. «Om meg»-utgaven som lå der, huskes, så personen ikke kommer tilbake av seg selv neste gang det hentes. */
@@ -339,7 +357,7 @@
     const gjenstaar = (alle, aar) => alle.filter(l => B.aar(l) <= aar && !B.laastAv(l) && B.steg(l) !== "ferdig");
     async function gjorFerdig(aar, dato, av) {
       if (!(aar < iAar())) throw new Error("Regnskapet kan gjøres ferdig når året er over.");
-      const m = await motta({ tving: true }); if (m.feil.length) throw new Error("Året kan ikke låses ennå, for noe som er sendt inn, ble ikke hentet. Prøv igjen. Skjer det på nytt, må den som sendte inn, spørres, eller filen slettes i SharePoint.\n" + m.feil.join("\n"));
+      const m = await motta({ tving: true }); if (m.rader.some(r => r.laaser)) throw new Error("Året kan ikke låses ennå, for noe som er sendt inn, ble ikke hentet. Se «Ikke hentet» øverst på siden.\n" + m.feil.join("\n"));
       const rest = async () => gjenstaar(await lister(), aar).length, mangler = n => new Error(n + (n === 1 ? " innsending" : " innsendinger") + " er ikke ferdig behandlet. Kontroller og betal først.");
       let n = await rest(); if (n) throw mangler(n);
       await lagOversikt(); // siste utgave av Excel-boken, før den låses
@@ -499,7 +517,7 @@
     // Ny utgave av en PDF etter en rettelse. SharePoint tar vare på den gamle i versjonsloggen.
     const byttPdf = async (id, blob, l) => {
       const bytt = fil => graf("PUT", drev + "/items/" + fil.id + "/content", { kropp: blob, type: "application/pdf" }); await bytt(await pdfFil(id, regnskapSteder())); if (!l || !gyldigMappe(l.eier)) return;
-      await speiling; const p = await post(P(l.eier) + "status/" + l.id + ".json"), kopi = p && (await lesJson(p)).kopier?.[id]; if (kopi) await bytt(await pdfFil(kopi.id, egneSteder(l.eier))); // kopien hos den som sendte inn
+      await speiling; const p = await post(P(l.eier) + "status/" + l.id + ".json"), kopi = p && !(p.size > MB) && (await lesJson(p).catch(() => null))?.kopier?.[id]; if (kopi) await bytt(await pdfFil(kopi.id, egneSteder(l.eier))); // kopien hos den som sendte inn
     };
     async function hentPdf(liste) {
       const hent = async id => hentFil((await pdfFil(id))["@microsoft.graph.downloadUrl"]);
@@ -522,6 +540,6 @@
       return { filer, mangler };
     }
 
-    return { hentPdf, bilagsfiler, byttPdf, turer, tur, medFiler: t => medFiler(t), /* appen leser bare fra egen mappe */ lagreTur, slettTur, kast, hentTilbake, botte, person, lagrePerson, forslag, harMappe, kontakt, lister, mine, sendInn, motta, ferdigSpeilet, lagOversikt, oversiktAdresser, merkUtbetalt, angreUtbetalt, merkSett, settKontroll, rettBelop, avvis, avstemming, settBank, ferdigeAar, gjorFerdig, aapneAar, gjenstaar, satser, leggSats, bekreftSats, fjernSats, personer, nyttAar, lagrePersonen, settRoller, fjernPersonen, leggTilBilag, slettProver };
+    return { hentPdf, bilagsfiler, byttPdf, turer, tur, medFiler: t => medFiler(t), /* appen leser bare fra egen mappe */ lagreTur, slettTur, kast, hentTilbake, botte, person, lagrePerson, forslag, harMappe, kontakt, lister, mine, sendInn, motta, provIgjen, leggTilSide, ferdigSpeilet, lagOversikt, oversiktAdresser, merkUtbetalt, angreUtbetalt, merkSett, settKontroll, rettBelop, avvis, avstemming, settBank, ferdigeAar, gjorFerdig, aapneAar, gjenstaar, satser, leggSats, bekreftSats, fjernSats, personer, nyttAar, lagrePersonen, settRoller, fjernPersonen, leggTilBilag, slettProver };
   };
 });

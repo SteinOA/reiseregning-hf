@@ -202,8 +202,11 @@
   /* Kjøring: annenKonto = true, så går pengene til kortEier/kortKonto. */
   const annenMottaker = t => !!t && (t.type === "utlegg" ? t.kort === "annet" : t.annenKonto === true);
   const mottakerFor = t => annenMottaker(t) ? { navn: t.kortEier.trim(), konto: visKonto(t.kortKonto) } : null;
+  const mottakerNokkel = x => x ? x.navn.toLowerCase() + "|" + x.konto : "";
+  /* Store bunker deles, så hver innsending er grei å lese og hente. */
+  const iBunker = turer => { const ut = [[]]; let bilder = 0; for (const t of turer) { const n = (t.kvitteringer || []).length; if (ut.at(-1).length >= 50 || (ut.at(-1).length && bilder + n > 100)) { ut.push([]); bilder = 0; } ut.at(-1).push(t); bilder += n; } return ut; };
   /* Én innsending per år og per mottaker. */
-  const delOpp = (turer, innsendt) => aarsvis(turer, innsendt).flatMap(del => { const m = new Map(); for (const t of del) { const x = mottakerFor(t), k = x ? x.navn.toLowerCase() + "|" + x.konto : ""; if (!m.has(k)) m.set(k, { turer: [], mottaker: x }); m.get(k).turer.push(t); } return [...m.values()].sort((a, b) => !!a.mottaker - !!b.mottaker); });
+  const delOpp = (turer, innsendt) => aarsvis(turer, innsendt).flatMap(del => { const m = new Map(); for (const t of del) { const x = mottakerFor(t), k = mottakerNokkel(x); if (!m.has(k)) m.set(k, { turer: [], mottaker: x }); m.get(k).turer.push(t); } return [...m.values()].sort((a, b) => !!a.mottaker - !!b.mottaker).flatMap(d => iBunker(d.turer).map(turer => ({ ...d, turer }))); });
   const aar = l => l.bokaar || fastAar(l.turer?.[0], l.innsendt);
   const aarsvis = (turer, innsendt) => [...new Set(turer.map(t => bilagsaar(t, innsendt)))].sort().map(a => turer.filter(t => bilagsaar(t, innsendt) === a));
   /* Hører listen til i Excel-boken for dette året? Alt fra det året, og det fra tidligere år som ikke var betalt da året begynte. */
@@ -216,5 +219,5 @@
   const sammeBruker = (p, meg) => p.bruker ? p.bruker === meg.id : !!p.epost && liten(p.epost) === liten(meg.epost);
   const erAdmin = (alle, meg, { faste, domene }) => { const a = alle.filter(p => gyldigAdmin(p, domene)); return a.length ? a.some(p => sammeBruker(p, meg)) : faste.includes(liten(meg.epost)); };
 
-  return { kanAdmin, gyldigAdmin, sammeBruker, erAdmin, SATSER, settSatser, frysSats, nySats, utenSats, manglerSats, forrigeSats, bekreftSats, avvist, godkjente, kontrollert, steg, beregnSak, sakStatus, betaltMed, utbetales, mottaker, mottakerFor, delOpp, aar, aarsvis, iBok, km, ore, valgfriOre, sats, erUtlegg, erTapt, slag, timer, visTimer, beregnTur, beregnListe, tidligere, naa, visInnsendt, visKonto, kontofeil, poststed, postdeler, telefon, saker, bilagsaar, settFerdige, medBokaar, laastAv, bilag, bilagene, bilagsfil, medDato, ord, status, visKr, mineSummer, visKm, visDato };
+  return { kanAdmin, gyldigAdmin, sammeBruker, erAdmin, SATSER, settSatser, frysSats, nySats, utenSats, manglerSats, forrigeSats, bekreftSats, avvist, godkjente, kontrollert, steg, beregnSak, sakStatus, betaltMed, utbetales, mottaker, mottakerFor, mottakerNokkel, delOpp, aar, aarsvis, iBok, km, ore, valgfriOre, sats, erUtlegg, erTapt, slag, timer, visTimer, beregnTur, beregnListe, tidligere, naa, visInnsendt, visKonto, kontofeil, poststed, postdeler, telefon, saker, bilagsaar, settFerdige, medBokaar, laastAv, bilag, bilagene, bilagsfil, medDato, ord, status, visKr, mineSummer, visKm, visDato };
 });

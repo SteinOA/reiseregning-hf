@@ -612,17 +612,27 @@ async function sjekkRolle() {
   const k = await Lager.kontakt().catch(() => []), min = k.find(p => !OPPSETT.postDomene || p.epost.toLowerCase().endsWith("@" + OPPSETT.postDomene)); if (min) visKontakt(min);
 }
 /* Henter det som er sendt inn siden sist, gir bilagsnummer og oppdaterer Excel. */
-let sagtFeil = "";
 async function hentNytt() {
-  const m = await Lager.motta({ underveis: (n, av) => { meld(`Henter ${n} av ${av} nye innsendinger …`); clearTimeout(meldTid); } });
-  if (m.nye) Lager.lagOversikt().catch(() => {}); const f = m.feil.join("\n"); if (f && f !== sagtFeil && !document.querySelector("dialog[open]")) { sagtFeil = f; await spor("Noe ble ikke hentet", f, "OK"); } return m.nye; // samme feil sies bare én gang
+  try {
+    const m = await Lager.motta({ underveis: (n, av) => { meld(`Henter ${n} av ${av} nye innsendinger …`); clearTimeout(meldTid); } });
+    if (m.nye) Lager.lagOversikt().catch(() => {}); if (m.rader) visIkkeHentet(m.rader); return m.nye;
+  } catch (e) { visIkkeHentet([{ tekst: e.message }]); return 0; } // listen vises uansett, og beskjeden blir stående
 }
+/* Det som ikke ble hentet, står øverst hos kassereren til det er ordnet. Én dårlig fil stopper ikke resten. */
+function visIkkeHentet(rader) {
+  $("ikkeHentet").hidden = !rader.length; $("ikkeHentetListe").replaceChildren(...rader.map(r => el("li", {}, el("strong", { textContent: r.hvem || "Nye innsendinger" }), el("span", { textContent: r.tekst }), ...(r.fil ? [el("small", { textContent: "Fil: " + r.fil })] : []),
+    ...(!erKasserer() ? [] : [el("button", { type: "button", className: "btn", textContent: "Prøv igjen", ariaLabel: "Prøv igjen å hente fra " + (r.hvem || "alle"), onclick: () => paaNytt(() => r.henter && Lager.provIgjen(r.henter)) })]),
+    ...(erKasserer() && r.henter ? [el("button", { type: "button", className: "btn", textContent: "Legg til side", ariaLabel: "Legg til side filen fra " + r.hvem, onclick: async () => {
+      if (await spor("Legge til side?", `Dette fra ${r.hvem} blir ikke hentet, og ikke betalt. Filen slettes ikke.\n\nPersonen får ikke beskjed av appen. Si fra, så det kan føres og sendes inn på nytt.`, "Ja, legg til side", "Nei, avbryt", true) === "ja") await paaNytt(() => Lager.leggTilSide(r, idag(), M365.epost()));
+    } })] : []))));
+}
+async function paaNytt(gjor) { try { await gjor(); await Lager.motta({ tving: true }).catch(() => {}); await kasserer(); } catch (e) { meld(e.message, true); } }
 visKontakt(OPPSETT.kontakt);
 // På PC: tabell med innholdet ved siden av. På telefonen: kort, og innholdet i eget vindu.
 const bred = matchMedia("(min-width:1000px)"); bred.onchange = () => { if (!$("kasserer").hidden) kasserer(); };
 async function kasserer(behold) { // behold: innholdet ved siden av blir stående
   const detaljFoer = $("detalj").firstChild; // åpner kassereren et bilag mens listen hentes, blir det stående
-  settRoller(await Lager.personer().catch(e => { if (e.status === 403) return []; throw e; })); await Lager.ferdigeAar(); if (kanSe()) await hentNytt().catch(e => meld("Nye innsendinger ble ikke hentet: " + e.message, true)); // listen vises uansett
+  settRoller(await Lager.personer().catch(e => { if (e.status === 403) return []; throw e; })); await Lager.ferdigeAar(); if (kanSe()) await hentNytt();
   $("kassererdel").hidden = !kanSe(); $("testdel").hidden = !OPPSETT.test; if (!kanSe()) return;
   $("nyPerson").hidden = !erKasserer();
   const lister = (await Lager.lister()).sort((a, b) => b.id.localeCompare(a.id)), kontroll = lister.filter(l => B.steg(l) === "kontroll").reverse(), klare = lister.filter(l => B.steg(l) === "betal"), pp = Samleliste.perPerson(klare); // det som har ventet lengst, står øverst
