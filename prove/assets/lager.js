@@ -179,12 +179,10 @@
       omMeg = async (epost, id, navn) => { const alle = await personer(), i = finnMeg(alle, epost, id, navn); return i < 0 ? null : alle[i]; },
       fjernPersonen = id => endrePersoner(alle => alle.filter(x => x.id !== id));
 
-    /* Henter inn det som er skrevet i Excel. `excel` på personen husker hva som alt er hentet, så en gammel fil aldri overskriver noe nyere fra appen. */
+    /* Henter inn personer og banktall som er skrevet i Excel. Status og hake endres bare i appen. `excel` på personen husker hva som alt er hentet, så en gammel fil aldri overskriver noe nyere fra appen. */
     const fraExcel = async fil => fil ? fraEndringer(await lesExcel(await hentFil(fil["@microsoft.graph.downloadUrl"])), fil) : 0;
     async function fraEndringer(alt, fil) {
       const nye = alt.filter(e => e.id); let antall = 0, status = 0;
-      for (const e of alt) if (e.liste && await statusFraExcel(e, fil)) status++;
-      for (const e of alt) if (e.hake && await settKontroll(e.i, e.hake, true, dagen(fil.lastModifiedDateTime), fil.lastModifiedBy?.user?.email || "Excel", true)) status++;
       const bank = alt.filter(e => e.aar); if (bank.length) { const naa = await avstemming(), ny = { ...naa, ...Object.fromEntries(bank.map(e => [e.aar, e.bank])) }; if (JSON.stringify(ny) !== JSON.stringify(naa)) { await skrivJson(AVSTEMMING, ny); status++; } }
       if (!nye.length) return status;
       const flett = alle => { antall = 0; const ut = [...alle];
@@ -196,12 +194,12 @@
         return ut; };
       flett(await personer()); if (antall) await endrePersoner(flett); return antall + status;
     }
-    /* Kassererens hake på ett bilag. fraBok: en hake som er fjernet i appen, settes ikke på igjen av en bok som ennå ikke er laget på nytt. Gir null når ingenting ble endret. */
-    async function settKontroll(id, sak, paa, dato, av, fraBok) {
+    /* Kassererens hake på ett bilag. Gir null når ingenting ble endret. */
+    async function settKontroll(id, sak, paa, dato, av) {
       const navn = innsendt + "/" + id + ".json";
       for (let i = 0; i < 5; i++) {
         const p = await post(navn); if (!p) return null; const l = await lesJson(p), { [sak]: naa, ...resten } = l.kontroll || {}, logg = l.statuslogg || [];
-        if (!!naa === paa || !l.turer.some(t => t.id === sak) || (fraBok && logg.some(x => x.sak === sak && x.status === "Hake fjernet"))) return null;
+        if (!!naa === paa || !l.turer.some(t => t.id === sak)) return null;
         const ny = { ...l, kontroll: paa ? { ...resten, [sak]: { dato, av } } : resten, statuslogg: [...logg, { dato, hvem: av, sak, status: paa ? "Kontrollert" : "Hake fjernet" }] };
         try { await skrivJson(navn, ny, p.eTag); return ny; } catch (f) { if (f.status !== 412) throw f; }
       }
@@ -234,17 +232,6 @@
         try { await skrivJson(navn, ny, p.eTag); return ny; } catch (f) { if (f.status !== 412) throw f; }
       }
       throw new Error("Det ble ikke lagret. Prøv igjen.");
-    }
-    /* Status valgt i Excel. Samme valg i samme utgave av boken telles bare én gang, og det gjelder bare hvis ingen har endret status siden boken ble laget. */
-    async function statusFraExcel(e, fil) {
-      const navn = innsendt + "/" + e.liste + ".json", merke = e.bok + e.utbetalt;
-      for (let i = 0; i < 5; i++) {
-        const p = await post(navn); if (!p) return false; const l = await lesJson(p); if (l.fraExcel === merke || (l.utbetalt || "") !== e.dato) return false;
-        const dato = dagen(fil.lastModifiedDateTime), hvem = fil.lastModifiedBy?.user?.email || "Excel", { utbetaltSett, ...rest } = l;
-        const ny = { ...rest, utbetalt: e.utbetalt ? dato : "", utbetaltAv: e.utbetalt ? hvem : "", fraExcel: merke, statuslogg: [...l.statuslogg || [], { dato, hvem, status: e.utbetalt ? "Utbetalt" : "Til utbetaling", foer: l.utbetalt || "" }] };
-        try { await skrivJson(navn, ny, p.eTag); return true; } catch (f) { if (f.status !== 412) throw f; }
-      }
-      return false;
     }
     // Beløp fra banken, skrevet på årsarkene: { "2026": 1234.5 }. Skrives bare i Excel.
     const AVSTEMMING = "Appdata/avstemming.json", avstemming = async () => { const p = await post(AVSTEMMING); return p ? lesJson(p) : {}; };

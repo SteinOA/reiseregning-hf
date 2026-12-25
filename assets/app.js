@@ -624,7 +624,7 @@ async function kasserer(behold) { // behold: innholdet ved siden av blir ståend
     el("div", { className: "mid" }, el("strong", { textContent: hvemNavn(l) }), el("small", { textContent: `${B.bilagene(l) ? "Bilag " + B.bilagene(l) + " · " : ""}Sendt ${B.visInnsendt(l)} · ${innhold(l)}` }), betalKnapp(l), seKnapp(l)),
     el("span", { className: "belop", textContent: sum(l) })))));
   if (ferdige.length > 10) $("innsendte").append(el("button", { type: "button", className: "btn", id: "visAlleSendt", textContent: visAlleSendt ? "Vis bare de siste" : `Vis alle (${ferdige.length})`, onclick: () => { visAlleSendt = !visAlleSendt; kasserer(); } }));
-  Lager.oversiktAdresser().catch(() => []).then(b => ["aapneExcel", "aapneExcel2"].forEach((id, i) => { $(id).hidden = !b[i]; if (b[i]) { $(id).href = b[i].adresse; $(id).textContent = "Åpne Excel " + b[i].aar; } }));
+  Lager.oversiktAdresser().catch(() => []).then(b => ["aapneExcel", "aapneExcel2"].forEach((id, i) => { $(id).hidden = !b[i] || !/^https:\/\/[\w.-]+\.sharepoint\.com\//i.test(b[i].adresse); if (b[i]) { $(id).href = b[i].adresse; $(id).textContent = "Åpne Excel " + b[i].aar + " på SharePoint"; } }));
   // Mappen med Excel-bøkene og PDF-ene, for dem som vil se alt som ligger der.
   M365.graf("GET", "/drives/" + OPPSETT.driveId + "/items/" + OPPSETT.mappeId + "?$select=webUrl").then(m => { $("aapneMappe").href = m.webUrl; $("aapneMappe").hidden = false; }, () => {});
   synk();
@@ -740,6 +740,22 @@ async function excelFil(egen) {
   const alle = await Lager.lister(), navn = M365.navn().replace(/\s+/g, " ").trim();
   return { navn: `${egen ? "Reiseregninger og kvitteringer " + navn : "Kopi av reiseregninger og kvitteringer " + OPPSETT.bok + " " + idag().slice(0, 4)} ${idag()}.xlsx`, blob: new Blob([egen ? await lagExcel(alle.filter(l => l.eier === M365.id()), [], {}, undefined, true) : await lagExcel(alle, await Lager.personer(), await Lager.avstemming(), undefined, false, true)], { type: XLSX }) };
 }
+/* Se på arket i appen: samme bok som på SharePoint, men uten nedlasting og uten å åpne eller låse den. */
+async function visArk(aar) {
+  $("arkFaner").replaceChildren(); $("arkPlass").textContent = "Henter arket …";
+  try {
+    const alle = await Lager.lister(), bytes = await lagExcel(alle, await Lager.personer(), await Lager.avstemming(), aar, false, true), bok = new ExcelJS.Workbook(); await bok.xlsx.load(bytes);
+    if ($("arkVindu").open && $("arkAar").value === aar) Visning.vis(bok, $("arkFaner"), $("arkPlass"), OPPSETT.farge);
+  } catch (e) { $("arkPlass").textContent = "Arket kunne ikke vises: " + e.message; }
+}
+$("seExcel").onclick = async () => {
+  const naa = idag().slice(0, 4); $("arkAar").replaceChildren(el("option", { value: naa, textContent: naa })); $("arkVindu").showModal(); visArk(naa);
+  const aarene = [...new Set((await Lager.lister().catch(() => [])).flatMap(l => [B.aar(l), (l.utbetalt || "").slice(0, 4)]))].filter(a => a && a < naa).sort().reverse();
+  $("arkAar").append(...aarene.map(a => el("option", { value: a, textContent: a }))); $("arkAar").hidden = !aarene.length;
+};
+$("arkAar").onchange = () => visArk($("arkAar").value);
+$("arkLukk").onclick = () => $("arkVindu").close();
+$("arkVindu").addEventListener("close", () => { $("arkFaner").replaceChildren(); $("arkPlass").replaceChildren(); });
 const tilB64 = blob => new Promise((ok, feil) => { const r = new FileReader(); r.onload = () => ok(r.result.split(",")[1]); r.onerror = () => feil(r.error); r.readAsDataURL(blob); });
 for (const [id, egen] of [["excel", false], ["mittLast", true]]) $(id).onclick = async () => {
   $(id).disabled = true; meld("Lager Excel-arket …");

@@ -118,8 +118,7 @@
   tabell(m, under(m, q + 1, "Er det betalt?", RUST), [["Status"], ...mKol.slice(1)], [maaned("Utbetalt", l => l.utbetalt ? l.sum.sum : 0), maaned("Venter", l => l.utbetalt ? 0 : l.sum.sum)], { enlinje: true, farge: RUST });
 
   /* Per person: hver tur med sin egen sum, og summen av dem. Én blokk for hver person, ikke ett ark. */
-  const ppNavn = egen ? "Turer og kvitteringer" : "Per person", pp = bok.addWorksheet(ppNavn); side(pp, ppNavn, [17, 14, 17, 32, 38, 12, 18, 17, 17], true); hode(pp, ppNavn + " " + aar, egen ? "Ikke skriv her. Hver tur og hver kvittering med sin egen sum." : "Skriv bare i de gule feltene. Velg Status på den første linjen i en innsending, så følger resten. Velg Kontrollert på hver linje. En hake som er hentet inn, kan bare fjernes i appen. Åpne Kasserer i appen etterpå, så endres det overalt.", BLAA, false);
-  pp.getColumn(11).width = 4; pp.getColumn(11).hidden = true; const bokId = crypto.randomUUID(), forste = new Map(); // innsending → raden der status velges
+  const ppNavn = egen ? "Turer og kvitteringer" : "Per person", pp = bok.addWorksheet(ppNavn); side(pp, ppNavn, [17, 14, 17, 32, 38, 12, 18, 17, 17], true); hode(pp, ppNavn + " " + aar, egen ? "Ikke skriv her. Hver tur og hver kvittering med sin egen sum." : "Ikke skriv her. Kontroll og utbetaling merkes i appen, under Kasserer.", BLAA, false);
   const NB = 10; let y = 5; const FARGER = [BLAA, PETROL, LILLA, RUST];
   personer.forEach(({ n, navn, konto, telefon, epost, adresse, poststed }, pi) => {
     const egne = alle.filter(l => B.iBok(l, aar) && hvem(l) === n).flatMap(l => B.saker(l.turer).map((t, i) => ({ l, t, nr: B.bilag(l, i), b: B.beregnSak(l, t) }))).sort((p, q) => p.t.avreise.localeCompare(q.t.avreise));
@@ -138,15 +137,7 @@
         celle(5, t.arrangement); celle(6, rute); celle(7, B.erUtlegg(t) ? "" : b.km10 / 10, {}, km, "right"); celle(8, o(b.sum), { bold: true }, kr, "right");
         const s = celle(9, st, { bold: st !== "Bare kvittering", color: { argb: st === "Ikke godkjent" ? "FFB3122B" : st === "Bare kvittering" ? GRAA : MORK } }, null, "center");
         if (egen && !fast) { s.fill = fyll(st === "Utbetalt" ? BLAA : SOL); if (st === "Utbetalt") s.font = { ...s.font, color: { argb: HVIT } }; }
-        else if (!fast && l.id) { // kan velges i Excel; fargen følger valget med én gang
-          if (forste.has(l.id)) s.value = { formula: "$I$" + forste.get(l.id), result: st }; // følger den første linjen med en gang
-          else { forste.set(l.id, y); s.protection = { locked: false }; }
-        }
         const kt = (l.kontroll || {})[t.id], h = celle(10, hake(kt), { bold: true, color: { argb: BLAA } }, null, "center");
-        if (l.id && !egen) {
-          if (!kt) { h.protection = { locked: false }; h.fill = fyll("FFFFF3C4"); }
-          const g = pp.getCell(y, 11); g.value = JSON.stringify({ liste: l.id, sak: t.id, kt: !!kt, dato: l.utbetalt || "", bok: bokId }); g.font = { size: 8, color: { argb: HVIT } };
-        }
         for (let k = 2; k <= NB; k++) pp.getCell(y, k).border = { bottom: strek }; y++;
       });
       rad(28); celle(2, `Sum ${del.length} ${del.length === 1 ? en.toLowerCase() : flere}`, { bold: true, color: { argb: farge } });
@@ -155,10 +146,8 @@
     }
     pp.getRow(y).height = 22; y++;
   });
-  // Nedtrekk og farger gjelder hele kolonnen, så de også virker på rader som settes inn mens boken er åpen.
+  // Status og hake er bare til å lese; de endres i appen. Fargene gjelder hele kolonnen, så de også virker på rader som settes inn mens boken er åpen.
   if (!egen) {
-    pp.dataValidations.add("I5:I3000", { type: "list", allowBlank: true, formulae: ['"Til utbetaling,Utbetalt"'], showInputMessage: true, promptTitle: "Er det betalt?", prompt: "Trykk på pilen på den første linjen i innsendingen, og velg Utbetalt eller Til utbetaling.", showErrorMessage: true, errorTitle: "Status", error: "Velg Til utbetaling eller Utbetalt." });
-    pp.dataValidations.add("J5:J3000", { type: "list", allowBlank: true, formulae: ['"✓"'], showInputMessage: true, promptTitle: "Er bilaget kontrollert?", prompt: "Trykk på pilen og velg ✓. Haken kan bare fjernes i appen etterpå.", showErrorMessage: true, errorTitle: "Kontrollert", error: "Velg ✓ fra listen." });
     pp.addConditionalFormatting({ ref: "I5:I3000", rules: [["Utbetalt", BLAA, HVIT], ["Til utbetaling", SOL, MORK]].map(([t, bg, fg], k) => ({ type: "expression", priority: k + 1, formulae: [`$I5="${t}"`], style: { font: { color: { argb: fg } }, fill: { type: "pattern", pattern: "solid", bgColor: { argb: bg } } } })) });
   }
   if (y === 5) sett(pp, "B5", "Ingen har sendt inn ennå.", { italic: true, color: { argb: GRAA } });
@@ -224,9 +213,9 @@
   for (const w of bok.worksheets) await w.protect("", { selectLockedCells: true, selectUnlockedCells: true, autoFilter: true, sort: false, formatColumns: true });
   return bok.xlsx.writeBuffer();
 }
-  /* Det noen har endret siden appen lagde boken: personer [{ id, ny, felt: { konto: "…" } }], og status [{ liste, dato, bok, utbetalt }] fra «Per person», [{ hake: sak, i: liste }] for nye haker, og [{ aar, bank }] fra årsarkene */
+  /* Det noen har endret siden appen lagde boken: personer [{ id, ny, felt: { konto: "…" } }] og [{ aar, bank }] fra årsarkene. Status og hake leses aldri herfra, de endres bare i appen. */
   excel.endringer = async (ExcelJS, bytes, aapen) => { // aapen: boken slik den står åpen hos noen nå, fra aapenbok.js
-    const bok = aapen || new ExcelJS.Workbook(); if (!aapen) await bok.xlsx.load(bytes); const ark = bok.getWorksheet("Personer"), pp = bok.getWorksheet("Per person"), ut = []; if (!ark) return ut;
+    const bok = aapen || new ExcelJS.Workbook(); if (!aapen) await bok.xlsx.load(bytes); const ark = bok.getWorksheet("Personer"), ut = []; if (!ark) return ut;
     const tekst = v => String(v == null ? "" : v.text ?? (v.richText ? v.richText.map(r => r.text).join("") : v.result ?? v)).replace(/\s+/g, " ").trim();
     ark.eachRow((rad, nr) => {
       let m; for (const k of [13, 12, 11]) try { m ||= JSON.parse(tekst(rad.getCell(k).value)); } catch { } if (!m || !m.id || !m.verdi) return; // L og K i eldre bøker
@@ -237,12 +226,6 @@
     for (const w of bok.worksheets.filter(w => /^År \d{4}$/.test(w.name))) w.eachRow(rad => {
       let m; for (const k of [13, 11]) try { m ||= JSON.parse(tekst(rad.getCell(k).value)); } catch { } if (!m || !m.aar) return;
       const v = rad.getCell(5).value, tall = typeof v === "number" ? v : tekst(v) ? (B.ore(tekst(v).replace(/kr/i, "").trim()) ?? NaN) / 100 : null; if (!Number.isNaN(tall) && tall !== m.bank) ut.push({ aar: m.aar, bank: tall });
-    });
-    const sett = new Set();
-    if (pp) pp.eachRow(rad => {
-      let m; for (const k of [11, 10]) try { m ||= JSON.parse(tekst(rad.getCell(k).value)); } catch { } const v = tekst(rad.getCell(9).value);
-      if (m && m.sak && !m.kt && tekst(rad.getCell(10).value).startsWith("✓")) ut.push({ hake: m.sak, i: m.liste }); if (!m || !m.liste || sett.has(m.liste) || !["Utbetalt", "Til utbetaling"].includes(v)) return;
-      if ((v === "Utbetalt") !== !!m.dato) { sett.add(m.liste); ut.push({ liste: m.liste, dato: m.dato, bok: m.bok, utbetalt: v === "Utbetalt" }); }
     });
     return ut;
   };
