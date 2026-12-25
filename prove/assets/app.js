@@ -983,6 +983,15 @@ $("arkVenstre").onclick = () => $("arkPlass").scrollBy({ left: -$("arkPlass").cl
 $("arkHoyre").onclick = () => $("arkPlass").scrollBy({ left: $("arkPlass").clientWidth * .7, behavior: "smooth" });
 /* Bilaget til høyre fyller plassen fra der det begynner og ned til kanten av vinduet. Da kan det alltid rulles helt ned, uansett hvor langt ned listen til venstre er rullet. */
 const detaljHoyde = () => { const d = $("detalj"); if (bred.matches && !$("kasserer").hidden) d.style.setProperty("--detaljTopp", Math.max(12, Math.round(d.getBoundingClientRect().top)) + "px"); };
+/* Er ruten i bunn eller topp, ruller musehjulet hele siden. Nettleseren gjør det ikke selv når siden er forstørret, for da mangler en brøkdel av et punkt på bunnen. */
+let ruteRullet = 0, sideMaal = 0, sideRullet = 0;
+$("detalj").addEventListener("scroll", () => { ruteRullet = performance.now(); }, { passive: true });
+$("detalj").addEventListener("wheel", e => {
+  const d = $("detalj"), naa = performance.now(), y = e.deltaY * [1, 24, innerHeight][e.deltaMode]; if (!y || e.ctrlKey || e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+  if (y > 0 ? d.scrollTop + d.clientHeight < d.scrollHeight - 2 : d.scrollTop > 2) return;
+  e.preventDefault(); if (naa - ruteRullet < 150 && naa - sideRullet > 150) { ruteRullet = naa; return; } // samme bevegelse som nettopp rullet ruten, skal ikke ta med seg siden
+  sideMaal = Math.max(0, Math.min(document.documentElement.scrollHeight - innerHeight, (naa - sideRullet < 250 ? sideMaal : scrollY) + y)); sideRullet = naa; scrollTo({ top: sideMaal, behavior: Math.abs(y) < 50 ? "instant" : "smooth" });
+}, { passive: false });
 addEventListener("scroll", detaljHoyde, { passive: true }); addEventListener("resize", detaljHoyde); new ResizeObserver(detaljHoyde).observe($("kasserer"));
 $("arkPlass").addEventListener("scroll", arkBla, { passive: true }); addEventListener("resize", arkBla); new MutationObserver(arkBla).observe($("arkPlass"), { childList: true });
 $("arkAar").onchange = () => visArk($("arkAar").value);
