@@ -143,6 +143,9 @@
   const avvist = (l, t) => (l.avvist || {})[t.id];
   const godkjente = (l, turer = l.turer) => turer.filter(t => !avvist(l, t));
   const TOM = { km10: 0, passKm10: 0, kjoring: 0, passasjer: 0, bom: 0, parkering: 0, mat: 0, overnatting: 0, annet: 0, poster: [], utlegg: 0, forening: 0, sum: 0 };
+  /* Kassererens gang: først kontrolleres alt i innsendingen (det som ikke er godkjent, trenger ingen hake), så er den klar til å betales, så er den ferdig. */
+  const kontrollert = l => godkjente(l).every(t => (l.kontroll || {})[t.id]);
+  const steg = l => l.utbetalt ? "ferdig" : !kontrollert(l) ? "kontroll" : l.sum.sum ? "betal" : "ferdig";
   const beregnSak = (l, t) => avvist(l, t) ? TOM : beregnTur(t);
   const status = l => l.utbetalt ? "Utbetalt" : l.sum.sum ? "Til utbetaling" : l.avvist && l.turer.length && !godkjente(l).length ? "Ikke godkjent" : "Bare kvittering";
   const sakStatus = (l, t, b) => avvist(l, t) ? "Ikke godkjent" : b.sum ? (l.utbetalt ? "Utbetalt" : "Til utbetaling") : "Bare kvittering";
@@ -167,5 +170,5 @@
   /* Hører listen til i Excel-boken for dette året? Alt fra det året, og det fra tidligere år som ikke var betalt da året begynte. */
   const iBok = (l, bok) => aar(l) === String(bok) || (aar(l) < String(bok) && (l.utbetalt ? l.utbetalt.slice(0, 4) >= String(bok) : !!l.sum.sum));
 
-  return { SATSER, avvist, godkjente, beregnSak, sakStatus, betaltMed, utbetales, mottaker, mottakerFor, delOpp, aar, aarsvis, iBok, km, ore, valgfriOre, sats, erUtlegg, erTapt, slag, timer, visTimer, beregnTur, beregnListe, tidligere, naa, visInnsendt, visKonto, kontofeil, poststed, postdeler, telefon, saker, bilagsaar, bilag, bilagene, bilagsfil, medDato, ord, status, visKr, visKm, visDato };
+  return { SATSER, avvist, godkjente, kontrollert, steg, beregnSak, sakStatus, betaltMed, utbetales, mottaker, mottakerFor, delOpp, aar, aarsvis, iBok, km, ore, valgfriOre, sats, erUtlegg, erTapt, slag, timer, visTimer, beregnTur, beregnListe, tidligere, naa, visInnsendt, visKonto, kontofeil, poststed, postdeler, telefon, saker, bilagsaar, bilag, bilagene, bilagsfil, medDato, ord, status, visKr, visKm, visDato };
 });

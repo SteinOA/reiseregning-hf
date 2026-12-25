@@ -122,3 +122,6 @@ details.roller>div{position:absolute;right:0;z-index:5;background:#fff;border:2p
 /* Smale telefoner og stor tekst: ingenting skal stikke ut til siden */
 body{overflow-wrap:break-word}.sum{flex-wrap:wrap}
 details.roller{flex:0 1 auto;min-width:0;max-width:50%}details.roller summary{max-width:100%;overflow-wrap:anywhere}details.roller>div{max-width:calc(100vw - 32px)}
+
+/* Avkrysning hos kassereren */
+input.velg{width:28px;height:28px;flex:none;margin:0 12px 0 0;accent-color:var(--blaa);cursor:pointer}#kassererdel .mid .lenke{display:block;min-height:40px;text-align:left}

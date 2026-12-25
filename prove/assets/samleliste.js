@@ -9,8 +9,8 @@
     const m = new Map();
     for (const l of lister) {
       const til = B.mottaker(l), n = til.navn.trim().toLowerCase() + "|" + til.konto.replace(/\D/g, "");
-      if (!m.has(n)) m.set(n, { navn: til.navn, konto: til.konto, antall: 0, km10: 0, sum: 0 });
-      const p = m.get(n); p.antall++; p.km10 += l.sum.km10; p.sum += l.sum.sum;
+      if (!m.has(n)) m.set(n, { navn: til.navn, konto: til.konto, antall: 0, km10: 0, sum: 0, lister: [] });
+      const p = m.get(n); p.antall++; p.lister.push(l); p.km10 += l.sum.km10; p.sum += l.sum.sum;
     }
     return [...m.values()].sort((a, b) => a.navn.localeCompare(b.navn, "nb"));
   }

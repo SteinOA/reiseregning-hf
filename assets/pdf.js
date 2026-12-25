@@ -152,5 +152,28 @@
     await leggVed(doc, await doc.embedFont(StandardFonts.HelveticaBold), kvittering, "Bilag " + nr, "lagt til " + B.visDato(dato));
     return doc.save();
   }
-  return { lag, lagTillegg };
+  /* Det kassereren skal betale i banken: navn, konto og sum for hver person, med bilagene under. personer kommer fra Samleliste.perPerson. */
+  async function betalingsliste({ org, farge, test, dato, klokken, personer }) {
+    const doc = await PDFDocument.create(), vanlig = await doc.embedFont(StandardFonts.Helvetica), fet = await doc.embedFont(StandardFonts.HelveticaBold), tillatt = new Set(vanlig.getCharacterSet()), BLAA = hex(farge || "#1B4F8F");
+    doc.setTitle("Betalingsliste " + B.visDato(dato)); doc.setLanguage("nb-NO");
+    const rens = t => [...String(t == null ? "" : t).normalize("NFC").replace(/\s+/g, " ")].map(c => tillatt.has(c.codePointAt(0)) ? c : "?").join("");
+    let side, y; const nySide = () => { side = doc.addPage(A4); y = A4[1] - M; if (test) side.drawText("TESTUTGAVE – ikke til utbetaling", { x: M, y: A4[1] - 28, size: 10, font: fet, color: rgb(0.7, 0.07, 0.17) }); };
+    // Teksten kuttes med … så den aldri går inn i beløpet til høyre.
+    const skriv = (t, x, bredde, size, font = vanlig, color = SVART) => { t = rens(t); if (font.widthOfTextAtSize(t, size) > bredde) { while (t && font.widthOfTextAtSize(t + "…", size) > bredde) t = t.slice(0, -1); t += "…"; } side.drawText(t, { x, y, size, font, color }); };
+    const hoyre = (t, size, font) => { t = rens(t); side.drawText(t, { x: A4[0] - M - font.widthOfTextAtSize(t, size), y, size, font, color: SVART }); };
+    const strek = () => side.drawLine({ start: { x: M, y }, end: { x: A4[0] - M, y }, thickness: 0.8, color: rgb(0.75, 0.82, 0.9) });
+    nySide(); y -= 20; skriv("Betalingsliste", M, BREDDE, 20, fet, BLAA); y -= 18; skriv(org, M, BREDDE, 12, vanlig, GRA); y -= 16; skriv("Laget " + B.visInnsendt({ innsendt: dato, klokken }) + ". Alt på listen er kontrollert og ikke utbetalt ennå.", M, BREDDE, 10.5, vanlig, GRA); y -= 14; strek();
+    for (const p of personer) {
+      const linjer = p.lister.flatMap(l => B.saker(l.turer).map((t, i) => ({ t, nr: B.bilag(l, i), sum: B.beregnSak(l, t).sum }))).filter(x => x.sum);
+      if (y - 40 - Math.min(linjer.length, 3) * 15 < M) nySide();
+      y -= 22; skriv(p.navn, M, 215, 13, fet); skriv("Konto " + p.konto, M + 225, 160, 12); hoyre(B.visKr(p.sum), 13, fet);
+      for (const x of linjer) { if (y - 15 < M) nySide(); y -= 15; skriv(`Bilag ${x.nr} · ${B.slag(x.t)}: ${x.t.arrangement}`, M + 12, BREDDE - 110, 10, vanlig, GRA); hoyre(B.visKr(x.sum), 10, vanlig); }
+      y -= 10; strek();
+    }
+    if (y - 70 < M) nySide();
+    y -= 24; skriv(`Sum ${personer.length} ${personer.length === 1 ? "betaling" : "betalinger"}`, M, 300, 14, fet); hoyre(B.visKr(personer.reduce((s, p) => s + p.sum, 0)), 14, fet);
+    y -= 34; skriv("Betalt i banken, dato ____________   Signatur ______________________", M, BREDDE, 10.5, vanlig, GRA);
+    return doc.save();
+  }
+  return { lag, lagTillegg, betalingsliste };
 });
