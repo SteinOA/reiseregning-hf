@@ -668,7 +668,7 @@ const synk = () => synker ||= (async () => {
 let personen;
 const FELT = { navn: "folkNavn", konto: "folkKonto", telefon: "folkTelefon", adresse: "folkAdresse", postnr: "folkPost", sted: "folkSted", epost: "folkEpost" };
 function visPerson(p) {
-  personen = p || null; const [postnr, sted] = B.postdeler(p?.poststed); for (const f in FELT) $(FELT[f]).value = { ...p, postnr, sted }[f] || ""; $("folkTittel").textContent = p ? "Endre person" : "Legg til person"; $("folkFjern").hidden = !p; $("folkFeil").textContent = ""; $("folkVindu").showModal();
+  personen = p || null; const [postnr, sted] = B.postdeler(p?.poststed); for (const f in FELT) $(FELT[f]).value = { ...p, postnr, sted }[f] || ""; $("folkTittel").textContent = p ? "Endre person" : "Legg til person"; $("folkFjern").hidden = !p || !M365.erKasserer(); /* kassereren kan legge til og endre, bare administrator kan fjerne */ $("folkFeil").textContent = ""; $("folkVindu").showModal();
 }
 $("nyPerson").onclick = () => visPerson(); $("folkAvbryt").onclick = () => $("folkVindu").close();
 async function lagreFolk(gjor, ferdig) {
@@ -682,6 +682,7 @@ $("folkSkjema").onsubmit = e => {
   if (v.konto) v.konto = B.visKonto(v.konto); v.telefon = B.telefon(v.telefon); v.poststed = [v.postnr, v.sted].filter(Boolean).join(" "); delete v.postnr; delete v.sted; const { lister, ...gammel } = personen || { id: crypto.randomUUID() }; lagreFolk(() => Lager.lagrePersonen({ ...gammel, ...v }), v.navn + " er lagret.");
 };
 $("folkFjern").onclick = async () => {
+  if (!M365.erKasserer()) return;
   const p = personen; $("folkVindu").close(); if (await spor(`Fjerne ${p.navn} fra listen?`, "Det personen har sendt inn, slettes ikke.", "Ja, fjern", "Nei, behold", true) !== "ja") return;
   try { await Lager.fjernPersonen(p.id); const feil = await Lager.lagOversikt().catch(e => e.message); await kasserer(); meld(p.navn + " er fjernet. " + (feil || "")); } catch (e) { meld(e.message, true); }
 };
