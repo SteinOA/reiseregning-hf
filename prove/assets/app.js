@@ -645,7 +645,7 @@ function rolleFelt(p) {
   const har = roller(p), tekst = har.length ? har.join(", ") : "Ikke valgt";
   if (!p.id || !M365.erKasserer()) return el("span", { className: "rolle", textContent: har.join(", ") });
   // Gardin med avkrysning: én person kan ha flere roller, for eksempel både leder og kasserer.
-  const TILGANG = { Kasserer: "kan gjøre alt, og får e-post når noen sender inn", Revisor: "kan se alt, men ikke endre noe" }; // de andre rollene er bare verv
+  const TILGANG = { Kasserer: "kan kontrollere, rette og merke som utbetalt, og får e-post når noen sender inn", Revisor: "kan se alt, men ikke endre noe" }; // de andre rollene er bare verv
   const bokser = ROLLER.map(r => el("label", {}, el("input", { type: "checkbox", value: r, checked: har.includes(r) }), el("span", {}, r, ...(TILGANG[r] ? [el("small", { textContent: TILGANG[r] })] : []))));
   const gruppe = (navn, med) => [el("strong", { textContent: navn }), ...bokser.filter((b, i) => !!TILGANG[ROLLER[i]] === med)];
   const gardin = el("details", { className: "roller", open: aapenRolle === p.id, ontoggle: () => { if (!gardin.isConnected) return; if (gardin.open) { if (aapenRolle !== p.id) { aapenRolle = p.id; gardin.scrollIntoView({ block: "nearest" }); } } else if (aapenRolle === p.id) aapenRolle = null; } }, el("summary", { ariaLabel: "Verv og tilgang for " + p.navn + ": " + tekst }, el("span", {}, el("small", { textContent: "Verv og tilgang" }), tekst)), el("div", {}, ...gruppe("Verv", false), ...gruppe("Tilgang til kassererdelen", true), el("button", { type: "button", className: "btn hoved ferdig", textContent: "Ferdig", onclick: () => lukkRoller() })));
