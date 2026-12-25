@@ -479,6 +479,6 @@
       return { filer, mangler };
     }
 
-    return { hentPdf, bilagsfiler, byttPdf, turer, tur, medFiler, lagreTur, slettTur, kast, hentTilbake, botte, person, lagrePerson, forslag, harMappe, kontakt, lister, mine, sendInn, motta, ferdigSpeilet, lagOversikt, oversiktAdresser, merkUtbetalt, angreUtbetalt, merkSett, settKontroll, rettBelop, avvis, avstemming, settBank, ferdigeAar, gjorFerdig, aapneAar, gjenstaar, satser, leggSats, bekreftSats, fjernSats, personer, nyttAar, lagrePersonen, settRoller, fjernPersonen, leggTilBilag, slettProver };
+    return { hentPdf, bilagsfiler, byttPdf, turer, tur, medFiler: t => medFiler(t), /* appen leser bare fra egen mappe */ lagreTur, slettTur, kast, hentTilbake, botte, person, lagrePerson, forslag, harMappe, kontakt, lister, mine, sendInn, motta, ferdigSpeilet, lagOversikt, oversiktAdresser, merkUtbetalt, angreUtbetalt, merkSett, settKontroll, rettBelop, avvis, avstemming, settBank, ferdigeAar, gjorFerdig, aapneAar, gjenstaar, satser, leggSats, bekreftSats, fjernSats, personer, nyttAar, lagrePersonen, settRoller, fjernPersonen, leggTilBilag, slettProver };
   };
 });
