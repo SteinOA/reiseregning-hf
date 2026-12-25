@@ -623,10 +623,14 @@ function visIkkeHentet(rader) {
   $("ikkeHentet").hidden = !rader.length; $("ikkeHentetListe").replaceChildren(...rader.map(r => el("li", {}, el("strong", { textContent: r.hvem || "Nye innsendinger" }), el("span", { textContent: r.tekst }), ...(r.fil ? [el("small", { textContent: "Fil: " + r.fil })] : []),
     ...(!erKasserer() ? [] : [el("button", { type: "button", className: "btn", textContent: "Prøv igjen", ariaLabel: "Prøv igjen å hente fra " + (r.hvem || "alle"), onclick: () => paaNytt(() => r.henter && Lager.provIgjen(r.henter)) })]),
     ...(erKasserer() && r.henter ? [el("button", { type: "button", className: "btn", textContent: "Legg til side", ariaLabel: "Legg til side filen fra " + r.hvem, onclick: async () => {
-      if (await spor("Legge til side?", `Dette fra ${r.hvem} blir ikke hentet, og ikke betalt. Filen slettes ikke.\n\nPersonen får ikke beskjed av appen. Si fra, så det kan føres og sendes inn på nytt.`, "Ja, legg til side", "Nei, avbryt", true) === "ja") await paaNytt(() => Lager.leggTilSide(r, idag(), M365.epost()));
+      if (await spor("Legge til side?", `Dette fra ${r.hvem} blir ikke hentet, og ikke betalt. Filen slettes ikke.\n\nPersonen ser i appen at det ikke ble hentet, men får ikke e-post. Si fra, så det kan føres og sendes inn på nytt.`, "Ja, legg til side", "Nei, avbryt", true) === "ja") await paaNytt(() => Lager.leggTilSide(r, idag(), M365.epost()));
     } })] : []))));
 }
-async function paaNytt(gjor) { try { await gjor(); await Lager.motta({ tving: true }).catch(() => {}); await kasserer(); } catch (e) { meld(e.message, true); } }
+async function visTilSide() {
+  const l = erKasserer() ? await Lager.lagtTilSide().catch(() => []) : []; $("tilSide").hidden = !l.length; $("tilSideTittel").textContent = `Lagt til side (${l.length})`;
+  $("tilSideListe").replaceChildren(...l.map(r => el("li", {}, el("strong", { textContent: r.hvem }), el("small", { textContent: `Lagt til side ${B.visDato(r.dato)}. Fil: ${r.fil}` }), el("button", { type: "button", className: "btn", textContent: "Hent likevel", ariaLabel: "Hent likevel filen fra " + r.hvem, onclick: () => paaNytt(() => Lager.provIgjen(r.henter)) }))));
+}
+async function paaNytt(gjor) { try { await gjor(); const m = await Lager.motta({ tving: true }).catch(() => null); if (m?.nye) await Lager.lagOversikt().catch(() => {}); await kasserer(); } catch (e) { meld(e.message, true); } }
 visKontakt(OPPSETT.kontakt);
 // På PC: tabell med innholdet ved siden av. På telefonen: kort, og innholdet i eget vindu.
 const bred = matchMedia("(min-width:1000px)"); bred.onchange = () => { if (!$("kasserer").hidden) kasserer(); };
@@ -634,7 +638,7 @@ async function kasserer(behold) { // behold: innholdet ved siden av blir ståend
   const detaljFoer = $("detalj").firstChild; // åpner kassereren et bilag mens listen hentes, blir det stående
   settRoller(await Lager.personer().catch(e => { if (e.status === 403) return []; throw e; })); await Lager.ferdigeAar(); if (kanSe()) await hentNytt();
   $("kassererdel").hidden = !kanSe(); $("testdel").hidden = !OPPSETT.test; if (!kanSe()) return;
-  $("nyPerson").hidden = !erKasserer();
+  $("nyPerson").hidden = !erKasserer(); await visTilSide();
   const lister = (await Lager.lister()).sort((a, b) => b.id.localeCompare(a.id)), kontroll = lister.filter(l => B.steg(l) === "kontroll").reverse(), klare = lister.filter(l => B.steg(l) === "betal"), pp = Samleliste.perPerson(klare); // det som har ventet lengst, står øverst
   // Haken for kontrollert og haken for betalt holdes hver for seg. Haker som er satt, men ikke lagret, blir stående når listen lages på nytt. Har en person fått noe nytt på listen, er summen en annen, og da må haken settes på nytt.
   const satt = { tilKontroll: avkrysset("tilKontroll"), personer: avkrysset("personer") }, rute = (hvor, verdi, navn) => erKasserer() ? [el("input", { type: "checkbox", className: "velg", value: verdi, checked: satt[hvor].includes(verdi), ariaLabel: navn, onchange: () => visValgt() })] : [];

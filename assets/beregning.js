@@ -149,6 +149,7 @@
   function bilagsfil(t, nr = t.nr) {
     let navn = t.arrangement.replace(/["*:<>?/\\|#%~&{}\p{Cc}]/gu, " ").replace(/\s+/g, " ").trim();
     if (navn.length > 60) navn = navn.slice(0, 61).replace(/\s+\S*$/, "").slice(0, 60);
+    navn = navn.replace(/\p{Cs}/gu, ""); // et halvt tegn, for eksempel når en emoji er kuttet på midten
     return `${nr} ${t.avreise.replaceAll("-", " ")} ${erTapt(t) ? "TA" : erUtlegg(t) ? "KV" : "KM"} ${navn.replace(/[. ]+$/, "")}`.trim() + ".pdf";
   }
   /* "1601 Fredrikstad" → ["1601", "Fredrikstad"], også når en av delene mangler */
@@ -204,7 +205,7 @@
   const mottakerFor = t => annenMottaker(t) ? { navn: t.kortEier.trim(), konto: visKonto(t.kortKonto) } : null;
   const mottakerNokkel = x => x ? x.navn.toLowerCase() + "|" + x.konto : "";
   /* Store bunker deles, så hver innsending er grei å lese og hente. */
-  const iBunker = turer => { const ut = [[]]; let bilder = 0; for (const t of turer) { const n = (t.kvitteringer || []).length; if (ut.at(-1).length >= 50 || (ut.at(-1).length && bilder + n > 100)) { ut.push([]); bilder = 0; } ut.at(-1).push(t); bilder += n; } return ut; };
+  const iBunker = turer => { const ut = [[]]; let bilder = 0, vekt = 0; for (const t of turer) { const k = t.kvitteringer || [], n = k.length, v = k.reduce((s, x) => s + (x.blob?.size || 0), 0); if (ut.at(-1).length >= 50 || (ut.at(-1).length && (bilder + n > 100 || vekt + v > 100 * 1048576))) { ut.push([]); bilder = vekt = 0; } ut.at(-1).push(t); bilder += n; vekt += v; } return ut; };
   /* Én innsending per år og per mottaker. */
   const delOpp = (turer, innsendt) => aarsvis(turer, innsendt).flatMap(del => { const m = new Map(); for (const t of del) { const x = mottakerFor(t), k = mottakerNokkel(x); if (!m.has(k)) m.set(k, { turer: [], mottaker: x }); m.get(k).turer.push(t); } return [...m.values()].sort((a, b) => !!a.mottaker - !!b.mottaker).flatMap(d => iBunker(d.turer).map(turer => ({ ...d, turer }))); });
   const aar = l => l.bokaar || fastAar(l.turer?.[0], l.innsendt);
