@@ -14,7 +14,7 @@ const lagMinne = (base, nyAdresse) => {
     if (/=rename/.test(sp)) for (let n = 1; filer.has(s); n++) s = dekod(m[1]).replace(/(\.\w+)$/, ` ${n}$1`);
     const blob = new Blob([kropp], { type }); legg(s, blob, nyAdresse(s, blob, base)); return post(s);
   }
-  const hentFil = async a => { const f = filer.get(a.slice(6)); if (!f) throw new Error("Filen finnes ikke."); return f.blob ||= await (await fetch(f.adresse)).blob(); };
+  const hentFil = async a => { const f = filer.get(a.slice(6)); if (!f) throw new Error("Filen finnes ikke."); return f.blob ||= await (await fetch(f.adresse, { cache: "no-cache" })).blob(); };
   return { graf, hentFil, filer, legg };
 };
 const dataAdresse = (s, base) => base + "data/" + s.split("/").map(encodeURIComponent).join("/");
