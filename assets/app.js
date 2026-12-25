@@ -6,14 +6,14 @@ const el = (tag, egenskaper = {}, ...barn) => { const e = Object.assign(document
 let meldTid; // vanlige meldinger forsvinner av seg selv, feil blir stående
 const meld = (t, feil, angre) => { clearTimeout(meldTid); $("melding").textContent = t || ""; if (t && angre) $("melding").append(el("button", { type: "button", className: "btn", textContent: "Angre", onclick: angre })); $("melding").className = feil ? "feil" : ""; if (t && !feil) meldTid = setTimeout(meld, angre ? 20000 : 6000); };
 const antall = (n, en, flere) => n + " " + (n === 1 ? en : flere);
-let kassererIListen = false, leserIListen = false, adminIListen = null; // null: listen er ikke lest ennå
+let kassererIListen = false, adminIListen = null; // null: listen er ikke lest ennå
 const ADMIN = { faste: OPPSETT.kasserere, domene: OPPSETT.kontoer }, meg_ = () => ({ id: M365.id(), epost: M365.epost(), navn: M365.navn() });
 const erAdmin = () => adminIListen ?? M365.erKasserer(), erKasserer = () => erAdmin() || kassererIListen;
-/* Roller under Personer. Bare administrator kan endre dem. Administrator: alt kassereren kan, og gir verv og tilgang. Kasserer: alt på kassererens side. Revisor: kan se, ikke endre.
+/* Roller under Personer. Bare administrator kan endre dem. Administrator: alt kassereren kan, og gir verv og tilgang. Kasserer: alt på kassererens side. Revisor har ikke tilgang, men får Excel-arket av kassereren.
    De andre rollene viser bare hvem som er hva, og gir ingen ekstra tilgang. */
-const ROLLER = ["Leder", "Nestleder", "Kasserer", "Sekretær", "Styremedlem", "Varamedlem", "Medlem", "Revisor", "Administrator"];
-const roller = p => Array.isArray(p.roller) ? p.roller : p.rolle ? [p.rolle] : p.kasserer === true ? ["Kasserer"] : []; // én person kan ha flere roller
-const erKassRolle = p => roller(p).includes("Kasserer"), kanSe = () => erKasserer() || leserIListen;
+const ROLLER = ["Leder", "Nestleder", "Kasserer", "Sekretær", "Styremedlem", "Varamedlem", "Medlem", "Administrator"];
+const roller = p => (Array.isArray(p.roller) ? p.roller : p.rolle ? [p.rolle] : p.kasserer === true ? ["Kasserer"] : []).filter(r => ROLLER.includes(r)); // én person kan ha flere roller
+const erKassRolle = p => roller(p).includes("Kasserer"), kanSe = () => erKasserer();
 const erMeg = p => (p.epost || "").toLowerCase() === M365.epost();
 let Lager, tur = null, endret = false, sisteHash = "#/", nesteMelding = "", nesteAngre = null, urler = [];
 const blobUrl = b => { const u = URL.createObjectURL(b); urler.push(u); return u; };
@@ -590,7 +590,7 @@ const visKontakt = k => ["kKontakt", "hKontakt"].forEach(id => $(id).replaceChil
 /* Tilgang: administratorene velges under Personer. Adressene i oppsettet gjelder bare til noen er valgt. Andre blir kasserer når en administrator krysser av for det.
    De som ikke er kasserer, ser ikke «Kasserer» i menyen. */
 const visMeny = () => { $("navKasserer").hidden = !kanSe(); };
-const settRoller = alle => { adminIListen = B.erAdmin(alle, meg_(), ADMIN); kassererIListen = alle.some(p => erKassRolle(p) && erMeg(p)); leserIListen = alle.some(p => roller(p).includes("Revisor") && erMeg(p)); const k = alle.find(p => erKassRolle(p) && (!OPPSETT.postDomene || (p.epost || "").toLowerCase().endsWith("@" + OPPSETT.postDomene))); if (k) visKontakt(k); visMeny(); };
+const settRoller = alle => { adminIListen = B.erAdmin(alle, meg_(), ADMIN); kassererIListen = alle.some(p => erKassRolle(p) && erMeg(p)); const k = alle.find(p => erKassRolle(p) && (!OPPSETT.postDomene || (p.epost || "").toLowerCase().endsWith("@" + OPPSETT.postDomene))); if (k) visKontakt(k); visMeny(); };
 async function sjekkRolle() { settRoller(await Lager.personer()); }
 visKontakt(OPPSETT.kontakt);
 // På PC: tabell med innholdet ved siden av. På telefonen: kort, og innholdet i eget vindu.
@@ -598,7 +598,7 @@ const bred = matchMedia("(min-width:1000px)"); bred.onchange = () => { if (!$("k
 async function kasserer(behold) { // behold: innholdet ved siden av blir stående
   settRoller(await Lager.personer());
   $("kassererdel").hidden = !kanSe(); $("testdel").hidden = !OPPSETT.test; if (!kanSe()) return;
-  $("kunLese").hidden = erKasserer(); $("nyPerson").hidden = !erKasserer();
+  $("nyPerson").hidden = !erKasserer();
   const lister = (await Lager.lister()).sort((a, b) => b.id.localeCompare(a.id)), kontroll = lister.filter(l => B.steg(l) === "kontroll").reverse(), klare = lister.filter(l => B.steg(l) === "betal"), pp = Samleliste.perPerson(klare); // det som har ventet lengst, står øverst
   // Haken for kontrollert og haken for betalt holdes hver for seg. Haker som er satt, men ikke lagret, blir stående når listen lages på nytt. Har en person fått noe nytt på listen, er summen en annen, og da må haken settes på nytt.
   const satt = { tilKontroll: avkrysset("tilKontroll"), personer: avkrysset("personer") }, rute = (hvor, verdi, navn) => erKasserer() ? [el("input", { type: "checkbox", className: "velg", value: verdi, checked: satt[hvor].includes(verdi), ariaLabel: navn, onchange: () => visValgt() })] : [];
@@ -648,7 +648,7 @@ function rolleFelt(p, fast) { // fast: administrator fra oppsettet, før noen er
   const har = fast ? [...new Set([...roller(p), "Administrator"])] : roller(p), tekst = har.length ? har.join(", ") : "Ikke valgt";
   if (!p.id || !erAdmin()) return el("span", { className: "rolle", textContent: har.join(", ") });
   // Gardin med avkrysning: én person kan ha flere roller, for eksempel både leder og kasserer.
-  const TILGANG = { Kasserer: "kan kontrollere, rette og merke som utbetalt, og får e-post når noen sender inn", Revisor: "kan se alt, men ikke endre noe", Administrator: "kan alt kassereren kan, og kan gi andre verv og tilgang" }; // de andre rollene er bare verv
+  const TILGANG = { Kasserer: "kan kontrollere, rette og merke som utbetalt, og får e-post når noen sender inn", Administrator: "kan alt kassereren kan, og kan gi andre verv og tilgang" }; // de andre rollene er bare verv
   const bokser = ROLLER.map(r => el("label", {}, el("input", { type: "checkbox", value: r, checked: har.includes(r) }), el("span", {}, r, ...(TILGANG[r] ? [el("small", { textContent: TILGANG[r] })] : []))));
   const gruppe = (navn, med) => [el("strong", { textContent: navn }), ...bokser.filter((b, i) => !!TILGANG[ROLLER[i]] === med)];
   const gardin = el("details", { className: "roller", open: aapenRolle === p.id, ontoggle: () => { if (!gardin.isConnected) return; if (gardin.open) { if (aapenRolle !== p.id) { aapenRolle = p.id; gardin.scrollIntoView({ block: "nearest" }); } } else if (aapenRolle === p.id) aapenRolle = null; } }, el("summary", { ariaLabel: "Verv og tilgang for " + p.navn + ": " + tekst }, el("span", {}, el("small", { textContent: "Verv og tilgang" }), tekst)), el("div", {}, ...gruppe("Verv", false), ...gruppe("Tilgang til kassererdelen", true), el("button", { type: "button", className: "btn hoved ferdig", textContent: "Ferdig", onclick: () => lukkRoller() })));
