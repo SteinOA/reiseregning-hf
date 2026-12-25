@@ -126,3 +126,5 @@ details.roller{flex:0 1 auto;min-width:0;max-width:50%}details.roller summary{ma
 /* Avkrysning hos kassereren */
 input.velg{width:28px;height:28px;flex:none;margin:0 12px 0 0;accent-color:var(--blaa);cursor:pointer}#kassererdel .mid .lenke{display:block;min-height:40px;text-align:left}
 details.roller .btn.ferdig{width:100%;min-height:44px;margin:4px 0 0}
+/* Åpen rolleboks er en del av raden, så hele boksen alltid kan nås, også for den nederste på listen */
+#folk .rad:has(details.roller[open]){flex-wrap:wrap}details.roller[open]{flex:1 0 100%;max-width:100%;scroll-margin:12px 0 100px}details.roller[open] summary{max-width:none}details.roller>div{position:static;max-width:none;box-shadow:none}
