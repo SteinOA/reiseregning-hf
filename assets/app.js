@@ -766,7 +766,7 @@ async function revisorFil(aar, underveis) {
 }
 const manglerTekst = f => f.mangler.length ? " Disse bilagene ble ikke funnet: " + f.mangler.join(", ") + "." : "";
 const tidligereAar = async () => { const naa = idag().slice(0, 4); return [...new Set((await Lager.lister().catch(() => [])).flatMap(l => [B.aar(l), (l.utbetalt || "").slice(0, 4)]))].filter(a => a && a < naa).sort().reverse(); };
-$("tilRevisor").ontoggle = async () => { if (!$("tilRevisor").open) return; const valgt = $("revAar").value, naa = idag().slice(0, 4); $("revAar").replaceChildren(...[naa, ...await tidligereAar()].map(a => el("option", { value: a, textContent: a }))); if (valgt) $("revAar").value = valgt; };
+$("tilRevisor").ontoggle = async () => { if (!$("tilRevisor").open) return; const valgt = $("revAar").value, naa = idag().slice(0, 4); $("revAar").replaceChildren(...[naa, ...await tidligereAar()].map(a => el("option", { value: a, textContent: a + (a === naa ? " (i år)" : +a === naa - 1 ? " (i fjor)" : "") }))); if (valgt) $("revAar").value = valgt; };
 const revAar = () => $("revAar").value || idag().slice(0, 4);
 $("revLast").onclick = async () => {
   $("revLast").disabled = true; meld("Henter bilagene …");
