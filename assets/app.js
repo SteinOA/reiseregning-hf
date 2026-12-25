@@ -981,6 +981,9 @@ async function aapneArk(aar) {
 const arkBla = () => { const p = $("arkPlass"), maks = p.scrollWidth - p.clientWidth; $("arkBla").hidden = maks < 2; $("arkVenstre").disabled = p.scrollLeft < 2; $("arkHoyre").disabled = p.scrollLeft > maks - 2; };
 $("arkVenstre").onclick = () => $("arkPlass").scrollBy({ left: -$("arkPlass").clientWidth * .7, behavior: "smooth" });
 $("arkHoyre").onclick = () => $("arkPlass").scrollBy({ left: $("arkPlass").clientWidth * .7, behavior: "smooth" });
+/* Bilaget til høyre fyller plassen fra der det begynner og ned til kanten av vinduet. Da kan det alltid rulles helt ned, uansett hvor langt ned listen til venstre er rullet. */
+const detaljHoyde = () => { const d = $("detalj"); if (bred.matches && !$("kasserer").hidden) d.style.setProperty("--detaljTopp", Math.max(12, Math.round(d.getBoundingClientRect().top)) + "px"); };
+addEventListener("scroll", detaljHoyde, { passive: true }); addEventListener("resize", detaljHoyde); new ResizeObserver(detaljHoyde).observe($("kasserer"));
 $("arkPlass").addEventListener("scroll", arkBla, { passive: true }); addEventListener("resize", arkBla); new MutationObserver(arkBla).observe($("arkPlass"), { childList: true });
 $("arkAar").onchange = () => visArk($("arkAar").value);
 $("arkLukk").onclick = () => $("arkVindu").close();
