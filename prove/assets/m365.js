@@ -23,5 +23,5 @@ else window.M365 = (() => {
   const base = new URL("./", location.href.split("#")[0]).href, { graf, hentFil, legg } = lagMinne(base, (s, blob) => URL.createObjectURL(blob));
   return { start: async () => { for (const s of await (await fetch("data/filer.json", { cache: "no-store" })).json()) legg(s, null, dataAdresse(s, base)); return true; },
     slippInn: () => true, forny: async () => {}, sist: () => null, loggInn: async () => location.reload(), loggUt: () => location.reload(), graf, hentFil,
-    epost: () => "prove@example.com", harPost: () => true, navn: () => "Prøve Person", id: () => "prove", erKasserer: () => true };
+    prove: true, epost: () => "prove@example.com", harPost: () => true, navn: () => "Prøve Person", id: () => "prove", erKasserer: () => true };
 })();
