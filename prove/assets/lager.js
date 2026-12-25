@@ -251,7 +251,7 @@
       }
       throw new Error("Satsen ble ikke lagret. Prøv igjen.");
     }
-    const leggSats = (ny, idag, av) => endreSatser(l => B.nySats(l, { ...ny, lagt: idag, av }, idag)), fjernSats = (fra, idag) => endreSatser(l => B.utenSats(l, fra, idag));
+    const leggSats = (ny, idag, av) => endreSatser(l => B.nySats(l, { ...ny, lagt: idag, av }, idag)), bekreftSats = (aar, idag, av) => endreSatser(l => B.bekreftSats(l, aar).map(s => s.lagt ? s : { ...s, lagt: idag, av })), fjernSats = (fra, idag) => endreSatser(l => B.utenSats(l, fra, idag));
     /* Én Excel-bok for hvert år. Årets bok og fjorårets lages på nytt hver gang. Ingenting leses fra dem. Eldre bøker lages bare på nytt når noe i dem ikke er betalt, eller er betalt i år. */
     const BOK = aar => `Reiseregninger og kvitteringer ${bok} ${aar}.xlsx`, iAar = () => dagen().slice(0, 4), aktuelle = () => [iAar(), String(iAar() - 1)];
     const oversiktAdresser = async () => (await Promise.all(aktuelle().map(async aar => ({ aar, adresse: (await post(BOK(aar)))?.webUrl })))).filter(b => b.adresse);
@@ -368,6 +368,6 @@
       return { filer, mangler };
     }
 
-    return { hentPdf, bilagsfiler, byttPdf, turer, tur, medFiler, lagreTur, slettTur, kast, hentTilbake, botte, person, lagrePerson, lister, sendInn, lagOversikt, oversiktAdresser, merkUtbetalt, angreUtbetalt, merkSett, settKontroll, rettBelop, avvis, avstemming, settBank, satser, leggSats, fjernSats, personer, nyttAar, lagrePersonen, settRoller, lagreEgen, omMeg, fjernPersonen, leggTilBilag, slettProver };
+    return { hentPdf, bilagsfiler, byttPdf, turer, tur, medFiler, lagreTur, slettTur, kast, hentTilbake, botte, person, lagrePerson, lister, sendInn, lagOversikt, oversiktAdresser, merkUtbetalt, angreUtbetalt, merkSett, settKontroll, rettBelop, avvis, avstemming, settBank, satser, leggSats, bekreftSats, fjernSats, personer, nyttAar, lagrePersonen, settRoller, lagreEgen, omMeg, fjernPersonen, leggTilBilag, slettProver };
   };
 });

@@ -143,3 +143,4 @@ details.kopi{margin-top:12px}details.kopi summary{cursor:pointer;min-height:44px
 .belop.ikke{color:#5b6b75;font-weight:400;text-align:right}.belop.ikke small{display:block;color:inherit;white-space:normal}
 .mine{margin:0 0 14px;padding:4px 12px;border-radius:12px;background:var(--soft)}.mine[hidden]{display:none}.mine div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border:0}.mine dt,.mine dd{margin:0;color:inherit;font-size:1rem}.mine dd{font-weight:700;white-space:nowrap}.mine div:last-child{border-top:1px solid var(--kant);font-weight:700}.mine div:last-child dt{font-weight:700}
 .provenote{background:#fff3cd;border-left:4px solid #b58900;border-radius:8px;padding:10px 12px;font-weight:700;color:#4a3800}#satsBoks{margin-block-end:16px}
+.satsnytt{background:#fff3cd;border-left:4px solid #b58900;border-radius:8px;padding:12px;margin-block-end:16px}.satsnytt h2{margin-block-start:0}.satsnytt[hidden]{display:none}

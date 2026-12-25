@@ -440,7 +440,7 @@ const TAPT = { uIntro: "Når du har tapt lønn fordi du var på oppdrag. Du må 
 const lesUtlegg = () => { const t = { ...tur }; for (const [f, n] of Object.entries(uFelt())) t[n] = $(f).value.trim(); t.hjemkomst = t.avreise; t.kort = t.tapt ? "eget" : $("utleggskjema").elements.kort.value;
   if (t.kort === "annet") { t.kortEier = $("uEier").value.trim(); t.kortKonto = B.visKonto($("uKonto").value) || $("uKonto").value.trim(); } else { delete t.kortEier; delete t.kortKonto; } return t; };
 function sjekkUtlegg() {
-  const t = lesUtlegg(); krav($("uDato"), B.sats(t.avreise) && t.avreise <= idag()); if (t.tapt) { krav($("uTimer"), B.timer(t.timer)); krav($("uTimelonn"), B.ore(t.timelonn) > 0); try { $("uTaptSum").textContent = B.visKr(B.beregnTur(t).sum); } catch { $("uTaptSum").textContent = "–"; } } else krav($("uBelop"), B.ore(t.belop) > 0); krav($("uHva"), t.arrangement); krav($("uFormal"), t.formal);
+  const t = lesUtlegg(); krav($("uDato"), t.avreise >= forsteAar && t.avreise <= idag()); if (t.tapt) { krav($("uTimer"), B.timer(t.timer)); krav($("uTimelonn"), B.ore(t.timelonn) > 0); try { $("uTaptSum").textContent = B.visKr(B.beregnTur(t).sum); } catch { $("uTaptSum").textContent = "–"; } } else krav($("uBelop"), B.ore(t.belop) > 0); krav($("uHva"), t.arrangement); krav($("uFormal"), t.formal);
   const annet = t.kort === "annet"; $("annetKort").hidden = !annet; $("uEier").required = $("uKonto").required = annet;
   krav($("uEier"), !annet || t.kortEier); const kf = annet ? B.kontofeil($("uKonto").value) : ""; krav($("uKonto"), !kf); $("uKontoErr").textContent = kf || "Skriv kontonummeret.";
 }
@@ -672,8 +672,9 @@ async function lagreRoller(gjor, ferdig) {
   try { await gjor(); } catch (e) { await kasserer().catch(() => {}); return meld(e.message, true); }
   const feil = await Lager.lagOversikt().catch(e => e.message); await kasserer(); meld(ferdig + " " + (feil || ""), !!feil);
 }
-// Årene som har sats. Har kassereren lagt inn egne satser, gjelder de til det kommer en ny.
-const visSatsaar = liste => { for (const id of ["avreiseErr", "uDatoErr"]) $(id).textContent = `Velg en dato ${liste.length ? "fra og med " + Object.keys(B.SATSER)[0] : "i " + Object.keys(B.SATSER).join(" eller ")}, ikke fram i tid.`; };
+// Mangler året sats, sier skjemaet for kjøring hva det venter på. Kvitteringer trenger ingen sats.
+const forsteAar = Object.keys(B.SATSER)[0];
+const visSatsaar = liste => { const aar = idag().slice(0, 4), t = "Velg en dato fra og med " + forsteAar + ", ikke fram i tid."; $("uDatoErr").textContent = t; $("avreiseErr").textContent = t + (B.manglerSats(liste, aar) ? " Kjøring i " + aar + " kan føres når kassereren har bekreftet satsene for året." : ""); };
 visSatsaar([]);
 /* Kontroll mot banken: summen fra banken mot det som er merket som utbetalt i året. */
 const betaltI = (lister, aar) => lister.filter(l => (l.utbetalt || "").startsWith(aar)).reduce((s, l) => s + l.sum.sum, 0);
@@ -696,17 +697,25 @@ $("bankSkjema").onsubmit = async e => {
 const satsTekst = s => B.visKr(s.km) + " per km, og " + B.visKr(s.passasjer) + " per km for hver passasjer";
 async function visSatser() {
   const liste = await Lager.satser(), dag = idag(), naa = B.sats(dag), kommer = liste.filter(s => s.fra > dag); visSatsaar(liste);
-  $("satsNaa").textContent = naa ? "Nå gjelder: " + satsTekst(naa) + "." : "Det er ikke lagt inn noen sats for i dag. Legg inn en ny.";
+  $("satsNaa").textContent = naa ? "Nå gjelder: " + satsTekst(naa) + "." : "Satsene for i år er ikke bekreftet ennå.";
   $("satsKommer").replaceChildren(...kommer.map(s => el("li", { className: "rad" }, el("div", { className: "mid" }, el("strong", { textContent: "Fra " + B.visDato(s.fra) }), el("small", { textContent: satsTekst(s) })),
     ...(erKasserer() ? [el("button", { type: "button", className: "lenke", textContent: "Fjern", ariaLabel: "Fjern satsen fra " + B.visDato(s.fra), onclick: async () => {
       if (await spor("Fjerne satsen?", "Satsen fra " + B.visDato(s.fra) + " blir ikke tatt i bruk.", "Ja, fjern", "Nei") !== "ja") return;
       try { await Lager.fjernSats(s.fra, idag()); await visSatser(); meld("Satsen er fjernet."); } catch (e) { meld(e.message, true); } } })] : []))));
-  $("satsFra").min = dag; $("satsBoks").hidden = !erKasserer();
+  const aar = dag.slice(0, 4), mangler = B.manglerSats(liste, aar), gammel = mangler && B.forrigeSats(liste, aar);
+  $("satsFra").min = mangler ? aar + "-01-01" : dag; $("satsBoks").hidden = !erKasserer(); $("satsSporsmal").hidden = !mangler || !erKasserer();
+  if (mangler) { $("satsSpor").textContent = "Er kjøresatsene de samme i " + aar + "?"; $("satsForrige").textContent = "I fjor: " + satsTekst(gammel) + "."; }
 }
+/* Nytt år: kassereren bekrefter med ett trykk, eller legger inn nye satser fra 1. januar. */
+$("satsJa").onclick = async () => {
+  const aar = idag().slice(0, 4); $("satsJa").disabled = true;
+  try { await Lager.bekreftSats(aar, idag(), M365.epost()); await visSatser(); meld("Satsene er bekreftet for " + aar + "."); } catch (e) { meld(e.message, true); } finally { $("satsJa").disabled = false; }
+};
+$("satsEndre").onclick = () => { $("satsBoks").open = true; $("satsFra").value = idag().slice(0, 4) + "-01-01"; $("satsBoks").scrollIntoView({ block: "center" }); $("satsKm").focus({ preventScroll: true }); };
 $("satsSkjema").onsubmit = async e => {
   e.preventDefault(); const les = id => { try { return B.ore($(id).value.replace(/kr/i, "").trim()); } catch { return null; } }, ny = { fra: $("satsFra").value, km: les("satsKm"), passasjer: les("satsPass") };
   try {
-    B.nySats([], ny, idag());
+    B.nySats(await Lager.satser(), ny, idag());
     if (await spor("Legge inn ny sats?", `Fra ${B.visDato(ny.fra)}: ${satsTekst(ny)}. Turer før denne datoen, og alt som er sendt inn, beholder den gamle satsen.`, "Ja, legg inn", "Nei") !== "ja") return;
     await Lager.leggSats(ny, idag(), M365.epost()); $("satsSkjema").reset(); $("satsBoks").open = false; await visSatser(); meld("Den nye satsen er lagt inn. Den gjelder turer fra " + B.visDato(ny.fra) + ".");
   } catch (x) { meld(x.message, true); }

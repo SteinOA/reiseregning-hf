@@ -24,18 +24,30 @@
   const valgfriOre = t => String(t || "").trim() === "" ? 0 : ore(t);
 
   /* Satser kassereren har lagt inn i appen: [{ fra: "2027-07-01", km: 370, passasjer: 100, lagt, av }]. Den nyeste som har begynt å gjelde på turens dato, brukes, og går foran satsene over.
+     Hvert år må ha sin egen sats. Mangler den, bekrefter kassereren fjorårets eller legger inn en ny. Til det er gjort, kan ingen føre kjøring i det nye året, så alle får samme sats.
      En sats kan aldri gjelde fra en dato som er passert. Når en tur sendes inn, lagres satsen på turen (frysSats), så beløpet aldri endrer seg etterpå. */
   let egneSatser = [];
   const settSatser = liste => { egneSatser = [...liste || []].sort((a, b) => a.fra.localeCompare(b.fra)); };
   function sats(dato) {
-    const d = String(dato || ""), egen = egneSatser.filter(s => s.fra <= d).at(-1);
-    return egen ? { km: egen.km, passasjer: egen.passasjer } : SATSER[d.slice(0, 4)] || null;
+    return satsI(egneSatser, dato);
   }
+  function satsI(liste, dato) {
+    const d = String(dato || ""), aar = d.slice(0, 4), egen = liste.filter(s => s.fra <= d).at(-1);
+    return !egen ? SATSER[aar] || null : egen.fra.startsWith(aar) ? { km: egen.km, passasjer: egen.passasjer } : null;
+  }
+  const manglerSats = (liste, aar) => !satsI(liste, aar + "-01-01");
+  /* Satsen som gjaldt sist før året begynte. */
+  function forrigeSats(liste, aar) {
+    const egen = liste.filter(s => s.fra < aar + "-01-01").at(-1), fast = Object.keys(SATSER).filter(a => a < aar).at(-1), s = egen || SATSER[fast];
+    return s ? { km: s.km, passasjer: s.passasjer } : null;
+  }
+  const bekreftSats = (liste, aar) => manglerSats(liste, aar) ? [...liste, { fra: aar + "-01-01", ...forrigeSats(liste, aar) }].sort((a, b) => a.fra.localeCompare(b.fra)) : liste;
   const satsFor = t => t.sats && Number.isInteger(t.sats.km) && Number.isInteger(t.sats.passasjer) ? t.sats : sats(t.avreise);
   const frysSats = t => t.type === "utlegg" ? t : { ...t, sats: sats(t.avreise) };
   function nySats(liste, ny, idag) {
     if (!/^\d{4}-\d\d-\d\d$/.test(ny.fra || "")) throw new Error("Velg datoen satsen gjelder fra.");
-    if (ny.fra < idag) throw new Error("Datoen er passert. En ny sats kan bare gjelde fra i dag eller senere, så det som er kjørt før, ikke endrer seg.");
+    const aar = idag.slice(0, 4), nyttAar = ny.fra === aar + "-01-01" && manglerSats(liste, aar); // året har ingen sats ennå, så ingenting er regnet ut
+    if (ny.fra < idag && !nyttAar) throw new Error("Datoen er passert. En ny sats kan bare gjelde fra i dag eller senere, så det som er kjørt før, ikke endrer seg.");
     if (!(ny.km > 0) || !(ny.passasjer >= 0) || ny.passasjer === null) throw new Error("Satsen er ikke gyldig. Skriv for eksempel 3,50.");
     return [...liste.filter(s => s.fra !== ny.fra), ny].sort((a, b) => a.fra.localeCompare(b.fra));
   }
@@ -196,5 +208,5 @@
   const sammeBruker = (p, meg) => p.bruker ? p.bruker === meg.id : !!p.epost && liten(p.epost) === liten(meg.epost);
   const erAdmin = (alle, meg, { faste, domene }) => { const a = alle.filter(p => gyldigAdmin(p, domene)); return a.length ? a.some(p => sammeBruker(p, meg)) : faste.includes(liten(meg.epost)); };
 
-  return { kanAdmin, gyldigAdmin, sammeBruker, erAdmin, SATSER, settSatser, frysSats, nySats, utenSats, avvist, godkjente, kontrollert, steg, beregnSak, sakStatus, betaltMed, utbetales, mottaker, mottakerFor, delOpp, aar, aarsvis, iBok, km, ore, valgfriOre, sats, erUtlegg, erTapt, slag, timer, visTimer, beregnTur, beregnListe, tidligere, naa, visInnsendt, visKonto, kontofeil, poststed, postdeler, telefon, saker, bilagsaar, bilag, bilagene, bilagsfil, medDato, ord, status, visKr, mineSummer, visKm, visDato };
+  return { kanAdmin, gyldigAdmin, sammeBruker, erAdmin, SATSER, settSatser, frysSats, nySats, utenSats, manglerSats, forrigeSats, bekreftSats, avvist, godkjente, kontrollert, steg, beregnSak, sakStatus, betaltMed, utbetales, mottaker, mottakerFor, delOpp, aar, aarsvis, iBok, km, ore, valgfriOre, sats, erUtlegg, erTapt, slag, timer, visTimer, beregnTur, beregnListe, tidligere, naa, visInnsendt, visKonto, kontofeil, poststed, postdeler, telefon, saker, bilagsaar, bilag, bilagene, bilagsfil, medDato, ord, status, visKr, mineSummer, visKm, visDato };
 });
