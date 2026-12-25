@@ -187,13 +187,13 @@ function kontrollFelt(l, t) {
 /* Kassereren retter det som er feil på ett bilag. Hvert bilag har sin egen knapp. På en kjøring rettes kilometer, bom og annet hver for seg, og summen regnes ut på nytt.
    Det gamle og grunnen blir stående, så revisor ser hva som er rettet. */
 function rettFelt(l, t) {
-  const hva = B.erTapt(t) ? "kravet" : B.erUtlegg(t) ? "beløpet" : "kjøringen", ENHET = { kr: "kroner", km: "km", timer: "timer" };
+  const hva = B.erTapt(t) ? "kravet" : B.erUtlegg(t) ? "beløpet" : "kjøringen";
   return el("button", { type: "button", className: "btn rett", textContent: "Rett " + hva, onclick: async () => {
     const felter = B.rettefelt(t).map(f => ({ ...f, inn: el("input", { inputMode: "decimal", autocomplete: "off", maxLength: 12, value: f.verdi, onfocus: e => e.target.select() }) })), grunn = el("input", { autocomplete: "off", maxLength: 300, placeholder: "For eksempel: lest feil på kvitteringen" });
     const sum = el("p", { className: "nySum" }), feil = el("p", { className: "advarsel" }), verdier = () => Object.fromEntries(felter.map(f => [f.felt, f.inn.value])), tall = x => { const b = B.beregnTur(x); return b.sum || b.forening; };
     feil.setAttribute("role", "alert"); sum.setAttribute("aria-live", "polite");
     const regn = () => { try { sum.textContent = "Sum: " + B.visKr(tall(t)) + " → " + B.visKr(tall(B.rett(t, verdier()).tur)); } catch (e) { sum.textContent = e.message; } };
-    const rad = (navn, inn) => el("label", {}, el("span", { textContent: navn }), inn), boks = el("div", { className: "rettboks" }, ...felter.map(f => rad(f.navn.startsWith("Kroner") ? f.navn : `${f.navn} (${ENHET[f.enhet]})`, f.inn)), sum, rad("Grunnen til rettelsen", grunn), feil);
+    const rad = (navn, inn) => el("label", {}, el("span", { textContent: navn }), inn), boks = el("div", { className: "rettboks" }, ...felter.map(f => rad(f.enhet === "kr" && !f.navn.startsWith("Kroner") ? f.navn + " (kroner)" : f.navn, f.inn)), sum, rad("Grunnen til rettelsen", grunn), feil);
     // Var passasjeren med hele turen, følger kilometerne med når turen rettes, til de skrives for seg.
     const hele = felter.filter(f => /^pass/.test(f.felt) && !String(t.passasjerer[f.felt.slice(4)].km || "").trim());
     boks.oninput = e => { const km = felter.find(f => f.felt === "km"); if (km && e.target === km.inn) hele.forEach(f => { f.inn.value = km.inn.value; }); else if (hele.some(f => f.inn === e.target)) hele.splice(hele.findIndex(f => f.inn === e.target), 1); regn(); }; regn();
