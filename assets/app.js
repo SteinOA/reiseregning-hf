@@ -599,7 +599,7 @@ async function kasserer(behold) { // behold: innholdet ved siden av blir ståend
   $("kunLese").hidden = erKasserer(); $("nyPerson").hidden = !erKasserer();
   const lister = (await Lager.lister()).sort((a, b) => b.id.localeCompare(a.id)), kontroll = lister.filter(l => B.steg(l) === "kontroll").reverse(), klare = lister.filter(l => B.steg(l) === "betal"), pp = Samleliste.perPerson(klare); // det som har ventet lengst, står øverst
   // Haken for kontrollert og haken for betalt holdes hver for seg. Haker som er satt, men ikke lagret, blir stående når listen lages på nytt. Har en person fått noe nytt på listen, er summen en annen, og da må haken settes på nytt.
-  const satt = { tilKontroll: avkrysset("tilKontroll"), personer: avkrysset("personer") }, rute = (hvor, verdi, navn) => erKasserer() ? [el("input", { type: "checkbox", className: "velg", value: verdi, checked: satt[hvor].includes(verdi), ariaLabel: navn })] : [];
+  const satt = { tilKontroll: avkrysset("tilKontroll"), personer: avkrysset("personer") }, rute = (hvor, verdi, navn) => erKasserer() ? [el("input", { type: "checkbox", className: "velg", value: verdi, checked: satt[hvor].includes(verdi), ariaLabel: navn, onchange: () => visValgt() })] : [];
   const bilagKnapp = l => el("button", { type: "button", className: "lenke", textContent: B.bilagene(l) ? "Bilag " + B.bilagene(l) : "Se bilaget", onclick: () => visSendt(l) });
   $("kontrollTittel").textContent = "1. Til kontroll" + (kontroll.length ? ` (${kontroll.length})` : "");
   $("tilKontroll").replaceChildren(...(kontroll.length ? kontroll.map(l => el("li", { className: "rad" }, ...rute("tilKontroll", l.id, "Kontrollert: " + l.person.navn + ", " + B.bilagene(l)),
@@ -607,6 +607,7 @@ async function kasserer(behold) { // behold: innholdet ved siden av blir ståend
   $("personer").replaceChildren(...(pp.length ? pp.map(p => el("li", { className: "rad" }, ...rute("personer", p.lister.map(l => l.id).sort().join(","), "Betalt: " + p.navn),
     el("div", { className: "mid" }, el("strong", { textContent: p.navn }), el("small", { textContent: "Konto " + p.konto }), ...p.lister.map(bilagKnapp)),
     el("span", { className: "belop", textContent: B.visKr(p.sum) }))) : tomRad("Ingenting er klart til å betales.")));
+  betalSum = new Map(pp.map(p => [p.lister.map(l => l.id).sort().join(","), p.sum])); visValgt();
   $("kassSum").textContent = B.visKr(klare.reduce((s, l) => s + l.sum.sum, 0));
   $("kontroller").hidden = !erKasserer() || !kontroll.length; $("betalt").hidden = !erKasserer() || !klare.length; $("betalingsliste").hidden = !klare.length;
   const kryss = l => l.utbetalt ? [el("span", { className: "hake", textContent: "✓", ariaLabel: "Utbetalt" })] : [], sum = l => B.visKr(l.sum.sum || l.sum.forening);
@@ -687,6 +688,13 @@ $("folkFjern").onclick = async () => {
   try { await Lager.fjernPersonen(p.id); const feil = await Lager.lagOversikt().catch(e => e.message); await kasserer(); meld(p.navn + " er fjernet. " + (feil || "")); } catch (e) { meld(e.message, true); }
 };
 const avkrysset = id => [...$(id).querySelectorAll("input.velg:checked")].map(i => i.value);
+/* Knappene sier hva de gjelder, og følger med nederst på skjermen så lenge noe i listen er krysset av. */
+let betalSum = new Map();
+function visValgt() {
+  const k = avkrysset("tilKontroll").length, b = avkrysset("personer"), kr = B.visKr(b.reduce((s, v) => s + (betalSum.get(v) || 0), 0));
+  $("kontroller").textContent = k ? `Merk ${k} som kontrollert` : "Merk avkryssede som kontrollert"; $("betalt").textContent = b.length ? `Merk ${b.length} som utbetalt, ${kr}` : "Merk avkryssede som utbetalt";
+  $("kontroller").parentElement.classList.toggle("aktiv", !!k); $("betalt").parentElement.classList.toggle("aktiv", !!b.length);
+}
 /* Steg 1: haken settes på alle bilagene i innsendingen. Steget sjekkes på nytt, for en annen kan ha gjort noe imens. */
 $("kontroller").onclick = async () => {
   const ids = new Set(avkrysset("tilKontroll")); if (!ids.size) return meld("Sett hake ved det du har kontrollert.", true);

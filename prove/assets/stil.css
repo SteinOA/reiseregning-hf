@@ -137,3 +137,4 @@ details.roller .btn.ferdig{width:100%;min-height:44px;margin:4px 0 0}
 #arkFaner{display:flex;gap:6px;overflow-x:auto;flex:none;padding-bottom:4px}#arkFaner .btn{width:auto;flex:none;margin:0;min-height:44px;padding:6px 12px;white-space:nowrap}#arkFaner .btn[aria-pressed=true]{background:var(--blaa);color:#fff}
 #arkPlass{flex:1;min-height:0;overflow:auto;border:1px solid var(--kant)}#arkPlass table{border-collapse:collapse;table-layout:fixed;font-size:15px}#arkPlass td{padding:7px 9px;overflow-wrap:break-word;vertical-align:middle}#arkPlass tr.luft td{height:14px;padding:0}#arkPlass a{color:inherit}
 details.kopi{margin-top:12px}details.kopi summary{cursor:pointer;min-height:44px;display:list-item;padding:10px 0}
+.handling.aktiv{position:sticky;bottom:0;z-index:1;padding:8px 0 calc(10px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--kant)}.handling.aktiv .btn{margin:0}main:has(.handling.aktiv) #melding{bottom:88px}
