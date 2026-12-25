@@ -13,7 +13,7 @@
   "use strict";
   const JSONTYPE = "application/json";
   const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-  const aarFor = l => { const t = l.turer[0]; return (t && t.type === "utlegg" && t.kort !== "eget" && t.kort !== "annet" ? t.avreise : l.innsendt).slice(0, 4); }; // likt med aar() i beregning.js
+  const aarFor = B.aar;
   const filnavn = t => t.replace(/["*:<>?/\\|#%~&{}]/g, "-").replace(/\s+/g, " ").trim();
 
   /* graf(metode, sti, {kropp,type,hvis}), hentFil(adresse) → Blob, bruker = fast bruker-id, excel(lister, personer, avstemming, år) → bytes, dagen(tidspunkt) → norsk dato */
@@ -129,6 +129,7 @@
     /* ===== Innsending ===== lag(turer med nr) gir { samlet: { pdf, filnavn }, bilag: [{ nr, pdf, filnavn }] }.
        Bilagene legges i årsmappen, den samlede i undermappen Samlet. Ingenting regnes som sendt før listen er lagret. */
     async function sendInn(liste, lag, si = () => {}) {
+      await ferdigeAar(); liste = B.medBokaar(liste); // er året låst, havner den i året den sendes inn
       const aar = aarFor(liste), navn = innsendt + "/" + liste.id + ".json", hadde = liste.turer.some(t => t.nr);
       const turer = (await medNumre(liste.turer, aar, liste.test)).map(B.frysSats), laget = await lag(turer), lastet = [], feilet = async e => { for (const id of lastet) await slettId(id).catch(() => {}); throw e; };
       // Et avbrutt forsøk kan ha lagt igjen filer med de samme numrene, men andre navn.
@@ -194,12 +195,37 @@
         return krevAdmin(alle, ut, domene);
       });
 
+    /* ===== Ferdig regnskap ===== Kassereren merker et tidligere år som ferdig. Da kan ingenting i året endres, og Excel-boken lages ikke på nytt. En administrator kan åpne det igjen. */
+    const FERDIG = "Appdata/ferdige-aar.json", ferdigeAar = async () => { const p = await post(FERDIG), f = p ? await lesJson(p) : {}; B.settFerdige(f); return f; };
+    const laastFeil = aar => new Error("Regnskapet for " + aar + " er ferdig og låst. En administrator kan åpne det igjen.");
+    const krevAapent = async (l, dato = "") => { const f = await ferdigeAar(), aar = B.laastAv(l) || (f[dato.slice(0, 4)] ? dato.slice(0, 4) : ""); if (aar) throw laastFeil(aar); };
+    async function endreFerdige(endre) {
+      for (let i = 0; i < 6; i++) {
+        const p = await post(FERDIG), ny = endre(p ? await lesJson(p) : {});
+        try { await skrivJson(FERDIG, ny, p && p.eTag, p ? null : "fail"); B.settFerdige(ny); return ny; } catch (e) { if (e.status !== 409 && e.status !== 412) throw e; await vent(200 * i); }
+      }
+      throw new Error("Det ble ikke lagret. Prøv igjen.");
+    }
+    const aapneAar = (aar, dato, av) => endreFerdige(({ [aar]: _, ...f }) => ({ ...f, logg: [...f.logg || [], { aar, dato, av, status: "Åpnet igjen" }] }));
+    /* Det som må gjøres før året kan låses. */
+    const gjenstaar = (alle, aar) => alle.filter(l => B.aar(l) <= aar && !B.laastAv(l) && B.steg(l) !== "ferdig");
+    async function gjorFerdig(aar, dato, av) {
+      if (!(aar < iAar())) throw new Error("Regnskapet kan gjøres ferdig når året er over.");
+      const rest = async () => gjenstaar(await lister(), aar).length, mangler = n => new Error(n + (n === 1 ? " innsending" : " innsendinger") + " er ikke ferdig behandlet. Kontroller og betal først.");
+      let n = await rest(); if (n) throw mangler(n);
+      await lagOversikt(); // siste utgave av Excel-boken, før den låses
+      const f = await endreFerdige(f => ({ ...f, [aar]: { dato, av }, logg: [...f.logg || [], { aar, dato, av, status: "Ferdig" }] }));
+      n = await rest0(aar); if (n) { await aapneAar(aar, dato, av); throw mangler(n); } // noe kom inn akkurat da
+      return f;
+    }
+    const rest0 = async aar => (await lister()).filter(l => B.aar(l) === aar && B.steg(l) !== "ferdig").length;
+
     /* Kassererens hake på ett bilag. Gir null når ingenting ble endret. */
     async function settKontroll(id, sak, paa, dato, av) {
       const navn = innsendt + "/" + id + ".json";
       for (let i = 0; i < 5; i++) {
         const p = await post(navn); if (!p) return null; const l = await lesJson(p), { [sak]: naa, ...resten } = l.kontroll || {}, logg = l.statuslogg || [];
-        if (!!naa === paa || !l.turer.some(t => t.id === sak)) return null;
+        if (!!naa === paa || !l.turer.some(t => t.id === sak)) return null; await krevAapent(l);
         const ny = { ...l, kontroll: paa ? { ...resten, [sak]: { dato, av } } : resten, statuslogg: [...logg, { dato, hvem: av, sak, status: paa ? "Kontrollert" : "Hake fjernet" }] };
         try { await skrivJson(navn, ny, p.eTag); return ny; } catch (f) { if (f.status !== 412) throw f; }
       }
@@ -211,7 +237,7 @@
       const navn = innsendt + "/" + id + ".json";
       for (let i = 0; i < 5; i++) {
         const p = await post(navn); if (!p) return null; const l = await lesJson(p), t = l.turer.find(x => x.id === sak);
-        if (!t || t.type !== "utlegg") throw new Error("Bare beløpet på en kvittering kan rettes.");
+        await krevAapent(l); if (!t || t.type !== "utlegg") throw new Error("Bare beløpet på en kvittering kan rettes.");
         if (l.utbetalt) throw new Error("Dette er allerede utbetalt. Da kan ikke beløpet rettes.");
         const turer = l.turer.map(x => x === t ? { ...x, belop } : x);
         const ny = { ...l, turer, sum: regn(turer.filter(x => !(l.avvist || {})[x.id])), rettelser: [...l.rettelser || [], { sak, fra: t.belop, til: belop, grunn, dato, av }], statuslogg: [...l.statuslogg || [], { dato, hvem: av, sak, status: "Beløp rettet" }] };
@@ -224,7 +250,7 @@
       const navn = innsendt + "/" + id + ".json";
       for (let i = 0; i < 5; i++) {
         const p = await post(navn); if (!p) return null; const l = await lesJson(p), { [sak]: naa, ...resten } = l.avvist || {};
-        if (!l.turer.some(t => t.id === sak)) return null;
+        if (!l.turer.some(t => t.id === sak)) return null; await krevAapent(l);
         if (l.utbetalt) throw new Error("Dette er allerede utbetalt. Sett det til «Til utbetaling» først.");
         if (!!naa === !!grunn) return l;
         const avvist = grunn ? { ...resten, [sak]: { grunn, dato, av } } : resten;
@@ -236,6 +262,7 @@
     // Beløp fra banken for hvert år, i kroner: { "2026": 1234.5, logg: [...] }. Fylles ut i appen.
     const AVSTEMMING = "Appdata/avstemming.json", avstemming = async () => { const p = await post(AVSTEMMING); return p ? lesJson(p) : {}; };
     async function settBank(aar, bank, dato, av) {
+      if ((await ferdigeAar())[aar]) throw laastFeil(aar);
       for (let i = 0; i < 6; i++) {
         const p = await post(AVSTEMMING), naa = p ? await lesJson(p) : {}, ny = { ...naa, [aar]: bank, logg: [...naa.logg || [], { aar, bank, dato, av }] };
         try { await skrivJson(AVSTEMMING, ny, p && p.eTag, p ? null : "fail"); return ny; } catch (e) { if (e.status !== 409 && e.status !== 412) throw e; await vent(200 * i); }
@@ -283,6 +310,7 @@
         const poster = await mappe(innsendt), lister = (await lesAlle(poster)).sort((a, b) => a.id.localeCompare(b.id)), aarene = new Set([iAar()]);
         for (const l of lister) { const aar = aarFor(l), fjor = aktuelle()[1]; if (aar < iAar() && (aar === fjor || l.innsendt >= fjor || (l.utbetalt ? l.utbetalt >= fjor : l.sum.sum))) aarene.add(aar); }
         if (gamle[aktuelle()[1]]) aarene.add(aktuelle()[1]); // også når siste liste i den er slettet
+        const ferdig = await ferdigeAar(); for (const aar of aarene) if (ferdig[aar]) aarene.delete(aar); // låste år røres ikke
         const mangler = [...aarene].filter(aar => !leses.has(aar)); if (mangler.length) { mangler.forEach(aar => leses.add(aar)); i--; continue; }
         const folk = await personer(), bank = await avstemming(), aapne = []; let omigjen = false;
         for (const aar of aarene) {
@@ -302,7 +330,7 @@
       let nye = 0;
       for (const id of ider) for (let i = 0; ; i++) {
         const navn = innsendt + "/" + id + ".json", p = await post(navn); if (!p) break;
-        const l = await lesJson(p); if (l.utbetalt) break;
+        const l = await lesJson(p); if (l.utbetalt) break; await krevAapent(l, dato);
         try { await skrivJson(navn, { ...l, utbetalt: dato, utbetaltAv: av }, p.eTag); nye++; break; }
         catch (e) { if (e.status !== 412 || i > 3) throw e; }
       }
@@ -313,7 +341,7 @@
     async function angreUtbetalt(id, dato, av) {
       const navn = innsendt + "/" + id + ".json";
       for (let i = 0; ; i++) {
-        const p = await post(navn); if (!p) return; const { utbetaltSett, ...l } = await lesJson(p); if (!l.utbetalt) return;
+        const p = await post(navn); if (!p) return; const { utbetaltSett, ...l } = await lesJson(p); if (!l.utbetalt) return; await krevAapent(l);
         try { await skrivJson(navn, { ...l, utbetalt: "", utbetaltAv: "", statuslogg: [...l.statuslogg || [], { dato, hvem: av, status: "Til utbetaling", foer: l.utbetalt }] }, p.eTag); return; }
         catch (e) { if (e.status !== 412 || i > 3) throw e; }
       }
@@ -330,7 +358,7 @@
       const navn = innsendt + "/" + id + ".json";
       for (let i = 0; i < 5; i++) {
         const p = await post(navn); if (!p) throw new Error("Innsendingen finnes ikke lenger.");
-        const l = await lesJson(p), gamle = l.tillegg || []; if (l.eier !== bruker) throw new Error("Bare den som sendte inn, kan legge til bilag.");
+        const l = await lesJson(p), gamle = l.tillegg || []; if (l.eier !== bruker) throw new Error("Bare den som sendte inn, kan legge til bilag."); await krevAapent(l);
         const nr = bilag + "-T" + (gamle.filter(x => x.sak === sak).length + 1), { pdf, filnavn: n, info } = await lag(nr);
         const alt = await skriv(aarFor(l) + "/" + filnavn(n), pdf, "application/pdf", null, "rename"), ny = { ...l, tillegg: [...gamle, { ...info, nr, sak, pdf: { id: alt.id, adresse: alt.webUrl } }] };
         try { await skrivJson(navn, ny, p.eTag); return ny; }
@@ -368,6 +396,6 @@
       return { filer, mangler };
     }
 
-    return { hentPdf, bilagsfiler, byttPdf, turer, tur, medFiler, lagreTur, slettTur, kast, hentTilbake, botte, person, lagrePerson, lister, sendInn, lagOversikt, oversiktAdresser, merkUtbetalt, angreUtbetalt, merkSett, settKontroll, rettBelop, avvis, avstemming, settBank, satser, leggSats, bekreftSats, fjernSats, personer, nyttAar, lagrePersonen, settRoller, lagreEgen, omMeg, fjernPersonen, leggTilBilag, slettProver };
+    return { hentPdf, bilagsfiler, byttPdf, turer, tur, medFiler, lagreTur, slettTur, kast, hentTilbake, botte, person, lagrePerson, lister, sendInn, lagOversikt, oversiktAdresser, merkUtbetalt, angreUtbetalt, merkSett, settKontroll, rettBelop, avvis, avstemming, settBank, ferdigeAar, gjorFerdig, aapneAar, gjenstaar, satser, leggSats, bekreftSats, fjernSats, personer, nyttAar, lagrePersonen, settRoller, lagreEgen, omMeg, fjernPersonen, leggTilBilag, slettProver };
   };
 });

@@ -187,8 +187,15 @@
   const visDato = d => d ? d.slice(8, 10) + "." + d.slice(5, 7) + "." + d.slice(0, 4) : "";
 
   /* Året et bilag hører til er året pengene går ut. Skal ingenting utbetales (foreningens kort, eller allerede fått pengene): datoen på kvitteringen. Skal noen ha penger: året det sendes inn.
-     Alle bilagene i en liste er fra samme år, se aarsvis(). Samme regel står i aarFor() i lager.js. */
-  const bilagsaar = (t, innsendt) => (t && t.type === "utlegg" && !utbetales(t) ? t.avreise : innsendt).slice(0, 4);
+     Alle bilagene i en liste er fra samme år, se aarsvis(). */
+  const fastAar = (t, innsendt) => (t && t.type === "utlegg" && !utbetales(t) ? t.avreise : innsendt).slice(0, 4);
+  /* År der kassereren har gjort regnskapet ferdig: { "2026": { dato, av } }. De er låst. Kommer en gammel kvittering etterpå, hører den til året den sendes inn, og det lagres på listen (bokaar). */
+  let ferdige = {};
+  const settFerdige = f => { ferdige = f || {}; };
+  const bilagsaar = (t, innsendt) => { const a = fastAar(t, innsendt); return ferdige[a] ? innsendt.slice(0, 4) : a; };
+  const medBokaar = l => { const a = bilagsaar(l.turer?.[0], l.innsendt); return a === aar(l) ? l : { ...l, bokaar: a }; };
+  /* Året som låser listen, eller "". Både året den hører til, og året den ble betalt. */
+  const laastAv = l => [aar(l), (l.utbetalt || "").slice(0, 4)].find(a => ferdige[a]) || "";
   /* Hvem pengene går til: kortets eier når et annet kort er brukt, ellers den som sendte inn. */
   const mottaker = l => l.mottaker || l.person;
   /* Kjøring: annenKonto = true, så går pengene til kortEier/kortKonto. */
@@ -196,7 +203,7 @@
   const mottakerFor = t => annenMottaker(t) ? { navn: t.kortEier.trim(), konto: visKonto(t.kortKonto) } : null;
   /* Én innsending per år og per mottaker. */
   const delOpp = (turer, innsendt) => aarsvis(turer, innsendt).flatMap(del => { const m = new Map(); for (const t of del) { const x = mottakerFor(t), k = x ? x.navn.toLowerCase() + "|" + x.konto : ""; if (!m.has(k)) m.set(k, { turer: [], mottaker: x }); m.get(k).turer.push(t); } return [...m.values()].sort((a, b) => !!a.mottaker - !!b.mottaker); });
-  const aar = l => bilagsaar(l.turer?.[0], l.innsendt);
+  const aar = l => l.bokaar || fastAar(l.turer?.[0], l.innsendt);
   const aarsvis = (turer, innsendt) => [...new Set(turer.map(t => bilagsaar(t, innsendt)))].sort().map(a => turer.filter(t => bilagsaar(t, innsendt) === a));
   /* Hører listen til i Excel-boken for dette året? Alt fra det året, og det fra tidligere år som ikke var betalt da året begynte. */
   const iBok = (l, bok) => aar(l) === String(bok) || (aar(l) < String(bok) && (l.utbetalt ? l.utbetalt.slice(0, 4) >= String(bok) : !!l.sum.sum));
@@ -208,5 +215,5 @@
   const sammeBruker = (p, meg) => p.bruker ? p.bruker === meg.id : !!p.epost && liten(p.epost) === liten(meg.epost);
   const erAdmin = (alle, meg, { faste, domene }) => { const a = alle.filter(p => gyldigAdmin(p, domene)); return a.length ? a.some(p => sammeBruker(p, meg)) : faste.includes(liten(meg.epost)); };
 
-  return { kanAdmin, gyldigAdmin, sammeBruker, erAdmin, SATSER, settSatser, frysSats, nySats, utenSats, manglerSats, forrigeSats, bekreftSats, avvist, godkjente, kontrollert, steg, beregnSak, sakStatus, betaltMed, utbetales, mottaker, mottakerFor, delOpp, aar, aarsvis, iBok, km, ore, valgfriOre, sats, erUtlegg, erTapt, slag, timer, visTimer, beregnTur, beregnListe, tidligere, naa, visInnsendt, visKonto, kontofeil, poststed, postdeler, telefon, saker, bilagsaar, bilag, bilagene, bilagsfil, medDato, ord, status, visKr, mineSummer, visKm, visDato };
+  return { kanAdmin, gyldigAdmin, sammeBruker, erAdmin, SATSER, settSatser, frysSats, nySats, utenSats, manglerSats, forrigeSats, bekreftSats, avvist, godkjente, kontrollert, steg, beregnSak, sakStatus, betaltMed, utbetales, mottaker, mottakerFor, delOpp, aar, aarsvis, iBok, km, ore, valgfriOre, sats, erUtlegg, erTapt, slag, timer, visTimer, beregnTur, beregnListe, tidligere, naa, visInnsendt, visKonto, kontofeil, poststed, postdeler, telefon, saker, bilagsaar, settFerdige, medBokaar, laastAv, bilag, bilagene, bilagsfil, medDato, ord, status, visKr, mineSummer, visKm, visDato };
 });

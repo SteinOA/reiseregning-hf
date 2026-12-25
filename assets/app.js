@@ -85,19 +85,22 @@ const seKnapp = l => el("button", { type: "button", className: "btn", textConten
 /* Det som er sendt, vises som vanlig tekst fra listen. Kvitteringsbildene hentes ut av PDF-en, så de ikke må lagres to ganger.
    Vises i vinduet, eller ved siden av tabellen når kassereren sitter på PC. */
 const sendtTittel = l => B.bilagene(l) ? "Bilag " + B.bilagene(l) : "Sendt " + B.visInnsendt(l);
+let vistId = ""; // innsendingen som vises til høyre, så raden er merket også når listen lages på nytt
 function visSendt(l) {
+  if (!$("kasserer").hidden && bred.matches && vistId !== l.id) { vistId = l.id; for (const r of document.querySelectorAll("#kassererdel .trykkbar, #innsendte tbody tr")) r.classList.toggle("valgt", !!r.saker?.includes(l.id)); } // bare merkingen, så haker som er satt, blir stående
   let pdf, bilder; const aapnede = [], aapne = (b, aapent) => { const v = vedleggene(b, aapent); aapnede.push(v); return v; }, hentPdf = () => pdf ||= Lager.hentPdf(l), kr = B.visKr, boks = $("kasserer").hidden || !bred.matches ? null : $("detalj");
   const deler = [rader([["Sendt av", l.person.navn], ["Sendt", B.visInnsendt(l)], ["Status", B.status(l) + (l.utbetalt ? " " + B.visDato(l.utbetalt) : "")], ["Sum", kr(l.sum.sum)], ["Skal ikke utbetales", l.sum.forening && kr(l.sum.forening)]])];
   const pdfKnapper = () => [el("button", { type: "button", className: "btn", textContent: "Åpne PDF", onclick: () => bred.matches ? iNettleser(hentPdf()) : visStort(sendtTittel(l), [{ type: "application/pdf", hent: hentPdf }]) }),
     el("button", { type: "button", className: "btn", textContent: "Last ned PDF", onclick: async e => { const k = e.currentTarget; k.disabled = true; try { lastNed(new Blob([await hentPdf()], { type: "application/pdf" }), l.filnavn || "Reiseregning.pdf"); } catch (f) { await spor("PDF-en ble ikke lastet ned", f.message, "OK"); } finally { k.disabled = false; } } })], ensak = B.saker(l.turer).length === 1;
   if (!ensak) deler.push(el("div", { className: "handlinger" }, ...pdfKnapper())); // flere bilag: PDF-knappene øverst
+  if (B.laastAv(l) && !$("kasserer").hidden) deler.push(el("p", { className: "hint", textContent: `Regnskapet for ${B.laastAv(l)} er ferdig og låst, så dette kan ikke endres.` }));
   let nr = 0; // lister uten bilagsnummer har vedlegg 1, 2, 3 …
   B.saker(l.turer).forEach((t, i) => {
     const bilag = B.bilag(l, i), n = t.kvitteringer.length; deler.push(el("h3", { textContent: (bilag ? B.medDato(bilag, t.avreise) + " · " : i + 1 + ". ") + B.slag(t) }), opplysninger(t, true));
     for (const r of (l.rettelser || []).filter(r => r.sak === t.id)) deler.push(el("p", { className: "rettet", textContent: `Beløpet er rettet fra ${B.visKr(B.ore(r.fra))} til ${B.visKr(B.ore(r.til))} av ${r.av} ${B.visDato(r.dato)}. Grunn: ${r.grunn}` }));
     const ikke = B.avvist(l, t); if (ikke) deler.push(el("p", { className: "rettet ikke", textContent: `Ikke godkjent av ${ikke.av} ${B.visDato(ikke.dato)}. Skal ikke utbetales. Grunn: ${ikke.grunn}` }));
     // Knappene står over kvitteringsbildet, to i bredden, så kassereren slipper å bla forbi bildet.
-    const kass = !$("kasserer").hidden && erKasserer(), forst = [t.nr && l.eier === M365.id() && tilleggKnapp(l, t), kass && kontrollFelt(l, t)].filter(Boolean);
+    const laast = B.laastAv(l), kass = !laast && !$("kasserer").hidden && erKasserer(), forst = [!laast && t.nr && l.eier === M365.id() && tilleggKnapp(l, t), kass && kontrollFelt(l, t)].filter(Boolean);
     if (forst.length) deler.push(el("div", { className: "handlinger" }, ...forst));
     const rad = [kass && B.erUtlegg(t) && !l.utbetalt && !ikke && rettFelt(l, t), kass && !l.utbetalt && avvisFelt(l, t), ...(ensak ? pdfKnapper() : [])].filter(Boolean); // Rett beløpet, Åpne PDF, Last ned PDF
     if (rad.length) deler.push(el("div", { className: "handlinger" }, ...rad));
@@ -566,7 +569,7 @@ $("sendKnapp").onclick = async () => {
     const person = await Lager.person(), turer = await Promise.all(B.saker((await Lager.turer()).filter(t => visteIder.includes(t.id))).map(Lager.medFiler));
     if (!turer.length) return gaTil("#/", "Alt er allerede sendt inn.");
     // Satsene hentes på nytt. Er de endret siden siden ble vist, får den som sender inn, se den nye summen først.
-    const foer = B.beregnListe(turer).sum; await Lager.satser(); if (B.beregnListe(turer).sum !== foer) { await visSend(); return meld("Kjøresatsen er endret. Se over den nye summen, og send inn på nytt.", true); }
+    const foer = B.beregnListe(turer).sum; await Promise.all([Lager.satser(), Lager.ferdigeAar()]); if (B.beregnListe(turer).sum !== foer) { await visSend(); return meld("Kjøresatsen er endret. Se over den nye summen, og send inn på nytt.", true); }
     const { dato, klokken } = B.naa(), lister = [], feil = []; let stopp;
     // Er det kvitteringer fra i fjor som ikke skal utbetales, og noe skal betales ut i år, blir det én innsending for hvert år. Da havner alt i riktig mappe og Excel-bok.
     // Er et annet bankkort brukt, blir det en egen innsending, så pengene går til kortets eier.
@@ -600,7 +603,7 @@ visKontakt(OPPSETT.kontakt);
 const bred = matchMedia("(min-width:1000px)"); bred.onchange = () => { if (!$("kasserer").hidden) kasserer(); };
 async function kasserer(behold) { // behold: innholdet ved siden av blir stående
   const detaljFoer = $("detalj").firstChild; // åpner kassereren et bilag mens listen hentes, blir det stående
-  settRoller(await Lager.personer());
+  settRoller(await Lager.personer()); await Lager.ferdigeAar();
   $("kassererdel").hidden = !kanSe(); $("testdel").hidden = !OPPSETT.test; if (!kanSe()) return;
   $("nyPerson").hidden = !erKasserer();
   const lister = (await Lager.lister()).sort((a, b) => b.id.localeCompare(a.id)), kontroll = lister.filter(l => B.steg(l) === "kontroll").reverse(), klare = lister.filter(l => B.steg(l) === "betal"), pp = Samleliste.perPerson(klare); // det som har ventet lengst, står øverst
@@ -610,32 +613,34 @@ async function kasserer(behold) { // behold: innholdet ved siden av blir ståend
   const navnKnapp = (navn, l) => el("button", { type: "button", className: "lenke navn", textContent: navn, ariaLabel: `${navn}, se ${B.bilagene(l) ? "bilag " + B.bilagene(l) : "bilaget"}`, onclick: () => visSendt(l) }), bilagTekst = l => el("small", { textContent: B.bilagene(l) ? "Bilag " + B.bilagene(l) : "" });
   // Skal ikke noe betales ut (foreningens kort, eller ikke godkjent), er beløpet grått, så ingen tror det skal betales.
   const belopFelt = l => l.sum.sum ? el("span", { className: "belop", textContent: B.visKr(l.sum.sum) }) : el("span", { className: "belop ikke" }, B.visKr(l.sum.forening), el("small", { textContent: "Skal ikke betales ut" }));
+  // Hele boksen kan trykkes på. Avkryssingen og knappene inni gjør bare sitt eget.
+  const heleRaden = (l, alle = [l]) => ({ saker: alle.map(x => x.id), className: "rad trykkbar" + (alle.some(x => x.id === vistId) ? " valgt" : ""), onclick: e => { if (e.target.closest("input,button,a")) return; visSendt(l); } });
   const bilagKnapp = l => el("button", { type: "button", className: "lenke", textContent: B.bilagene(l) ? "Bilag " + B.bilagene(l) : "Se bilaget", onclick: () => visSendt(l) });
   $("kontrollTittel").textContent = "1. Til kontroll" + (kontroll.length ? ` (${kontroll.length})` : "");
-  $("tilKontroll").replaceChildren(...(kontroll.length ? kontroll.map(l => el("li", { className: "rad" }, ...rute("tilKontroll", l.id, "Kontrollert: " + l.person.navn + ", " + B.bilagene(l)),
+  $("tilKontroll").replaceChildren(...(kontroll.length ? kontroll.map(l => el("li", heleRaden(l), ...rute("tilKontroll", l.id, "Kontrollert: " + l.person.navn + ", " + B.bilagene(l)),
     el("div", { className: "mid" }, navnKnapp(hvemNavn(l), l), el("small", { textContent: `Sendt ${B.visInnsendt(l)} · ${innhold(l)}` }), bilagTekst(l)), belopFelt(l))) : tomRad("Alt er kontrollert.")));
-  $("personer").replaceChildren(...(pp.length ? pp.map(p => el("li", { className: "rad" }, ...rute("personer", p.lister.map(l => l.id).sort().join(","), "Betalt: " + p.navn),
+  $("personer").replaceChildren(...(pp.length ? pp.map(p => el("li", heleRaden(p.lister[0], p.lister), ...rute("personer", p.lister.map(l => l.id).sort().join(","), "Betalt: " + p.navn),
     el("div", { className: "mid" }, navnKnapp(p.navn, p.lister[0]), el("small", { textContent: "Konto " + p.konto }), ...p.lister.map(p.lister.length > 1 ? bilagKnapp : bilagTekst)),
     el("span", { className: "belop", textContent: B.visKr(p.sum) }))) : tomRad("Ingenting er klart til å betales.")));
   betalSum = new Map(pp.map(p => [p.lister.map(l => l.id).sort().join(","), p.sum])); visValgt();
   $("kassSum").textContent = B.visKr(klare.reduce((s, l) => s + l.sum.sum, 0));
   $("kontroller").hidden = !erKasserer() || !kontroll.length; $("betalt").hidden = !erKasserer() || !klare.length; $("betalingsliste").hidden = !klare.length;
   const kryss = l => l.utbetalt ? [el("span", { className: "hake", textContent: "✓", ariaLabel: "Utbetalt" })] : [];
-  if (!behold && detaljFoer === $("detalj").firstChild) fyll($("detalj"), [el("p", { textContent: "Trykk på et navn for å se bilagene her." })]);
+  if (!behold && detaljFoer === $("detalj").firstChild) { vistId = ""; for (const r of document.querySelectorAll("#kassererdel .valgt")) r.classList.remove("valgt"); fyll($("detalj"), [el("p", { textContent: "Trykk på en boks for å se bilagene her." })]); }
   // De 10 siste som er ferdige. Resten vises først når kassereren ber om det, så «Personer» ikke havner langt nede.
   const ferdige = lister.filter(l => B.steg(l) === "ferdig"), vist = visAlleSendt ? ferdige : ferdige.slice(0, 10);
   if (!ferdige.length) $("innsendte").replaceChildren(el("ul", { className: "kort" }, ...tomRad("Ingenting ennå.")));
   else if (bred.matches) $("innsendte").replaceChildren(el("table", {}, el("thead", {}, el("tr", {}, ...["Betalt", "Nummer", "Navn", "Sendt", "Beløp", "Status"].map(t => el("th", { scope: "col", textContent: t })))),
     el("tbody", {}, ...vist.map(l => {
-      const aapne = () => { visSendt(l); for (const r of $("innsendte").querySelectorAll("tr")) r.classList.toggle("valgt", r === rad); };
-      const rad = el("tr", { onclick: e => { if (!e.target.closest("td:first-child")) aapne(); } }, el("td", {}, ...kryss(l)), el("td", { textContent: B.bilagene(l) }),
+      const aapne = () => visSendt(l);
+      const rad = el("tr", { saker: [l.id], className: l.id === vistId ? "valgt" : "", onclick: e => { if (!e.target.closest("td:first-child")) aapne(); } }, el("td", {}, ...kryss(l)), el("td", { textContent: B.bilagene(l) }),
         el("td", {}, el("button", { type: "button", className: "lenke", textContent: hvemNavn(l), ariaLabel: `${hvemNavn(l)}, se bilag ${B.bilagene(l)}` })), el("td", { textContent: B.visInnsendt(l) }), el("td", {}, belopFelt(l)), el("td", {}, betalKnapp(l))); return rad;
     }))));
-  else $("innsendte").replaceChildren(el("ul", { className: "kort" }, ...vist.map(l => el("li", { className: "rad" }, ...kryss(l),
+  else $("innsendte").replaceChildren(el("ul", { className: "kort" }, ...vist.map(l => el("li", heleRaden(l), ...kryss(l),
     el("div", { className: "mid" }, el("strong", { textContent: hvemNavn(l) }), el("small", { textContent: `${B.bilagene(l) ? "Bilag " + B.bilagene(l) + " · " : ""}Sendt ${B.visInnsendt(l)} · ${innhold(l)}` }), betalKnapp(l), seKnapp(l)),
     belopFelt(l)))));
   if (ferdige.length > 10) $("innsendte").append(el("button", { type: "button", className: "btn", id: "visAlleSendt", textContent: visAlleSendt ? "Vis bare de siste" : `Vis alle (${ferdige.length})`, onclick: () => { visAlleSendt = !visAlleSendt; kasserer(); } }));
-  await visBank(lister); await visSatser();
+  await visBank(lister); await visRegnskap(lister); await visSatser();
   Lager.oversiktAdresser().catch(() => []).then(b => ["aapneExcel", "aapneExcel2"].forEach((id, i) => { $(id).hidden = !b[i] || !/^https:\/\/[\w.-]+\.sharepoint\.com\//i.test(b[i].adresse); if (b[i]) { $(id).href = b[i].adresse; $(id).textContent = "Åpne Excel " + b[i].aar + " på SharePoint"; } }));
   // Mappen med Excel-bøkene og PDF-ene, for dem som vil se alt som ligger der.
   M365.graf("GET", "/drives/" + OPPSETT.driveId + "/items/" + OPPSETT.mappeId + "?$select=webUrl").then(m => { $("aapneMappe").href = m.webUrl; $("aapneMappe").hidden = false; }, () => {});
@@ -685,13 +690,40 @@ async function visBank(lister) {
     if (!$("bankSum").dataset.rort) $("bankSum").value = bank == null ? "" : B.visKr(bank).replace(" kr", ""); $("bankSvar").className = bank == null ? "" : ulik ? "ulik" : "lik";
     $("bankSvar").textContent = `Merket som utbetalt i appen i ${aar}: ${B.visKr(i)}. ` + (bank == null ? "Summen fra banken er ikke fylt ut." : ulik ? `Stemmer ikke. Banken viser ${B.visKr(Math.abs(ulik))} ${ulik > 0 ? "mer" : "mindre"}.` : "Stemmer med banken."); };
   $("bankAar").onchange = () => { delete $("bankSum").dataset.rort; vis(); }; vis(); $("bankSkjema").hidden = !erKasserer();
+  const ferdig = await Lager.ferdigeAar(), las = () => { $("bankSum").disabled = $("bankLagre").disabled = !!ferdig[$("bankAar").value]; }; las(); const bytt = $("bankAar").onchange; $("bankAar").onchange = () => { bytt(); las(); };
 }
+/* Regnskapet for et tidligere år: kassereren retter det som trengs, og merker det så som ferdig. Da låses året. */
+async function visRegnskap(lister) {
+  const naa = idag().slice(0, 4), aarene = [...new Set(lister.flatMap(l => [B.aar(l), (l.utbetalt || "").slice(0, 4)]))].filter(a => a && a < naa).sort().reverse(), ferdig = await Lager.ferdigeAar(), bank = await Lager.avstemming();
+  $("regnTom").hidden = !!aarene.length; $("regnBoks").hidden = !aarene.length; $("regnTom").textContent = "Fra 1. januar " + (+naa + 1) + " kan du gjøre ferdig regnskapet for " + naa + " her.";
+  if (!aarene.length) return;
+  const valgt = aarene.includes($("regnAar").value) ? $("regnAar").value : aarene.find(a => !ferdig[a]) || aarene[0];
+  $("regnAar").replaceChildren(...aarene.map(a => el("option", { value: a, textContent: a + (ferdig[a] ? " (ferdig)" : "") }))); $("regnAar").value = valgt;
+  const vis = () => {
+    const aar = $("regnAar").value, f = ferdig[aar], rest = Lager.gjenstaar(lister, aar), k = rest.filter(l => B.steg(l) === "kontroll").length, b = rest.length - k, sum = bank[aar], i = betaltI(lister, aar);
+    const bankTekst = sum == null ? "Summen fra banken er ikke fylt ut." : Math.round(sum * 100) === i ? "Summen fra banken stemmer." : "Summen fra banken stemmer ikke.";
+    $("regnStatus").textContent = f ? `Regnskapet for ${aar} ble gjort ferdig ${B.visDato(f.dato)} av ${f.av}. Alt i året er låst.` : `Regnskapet for ${aar} er åpent. Du kan fortsatt kontrollere, rette og merke som utbetalt. ` + (rest.length ? `Dette må gjøres først: ${[k && k + " til kontroll", b && b + " klar til å betale"].filter(Boolean).join(", ")}. ` : "Alt er behandlet. ") + bankTekst;
+    $("regnArk").textContent = "Se på Excel-arket for " + aar; $("regnFerdig").textContent = "Merk regnskapet for " + aar + " som ferdig";
+    $("regnFerdig").hidden = !!f || !erKasserer(); $("regnFerdig").disabled = !!rest.length; $("regnAapne").hidden = !f || !erAdmin();
+    $("regnFerdig").onclick = async () => {
+      if (await spor("Er regnskapet for " + aar + " ferdig?", (sum != null && Math.round(sum * 100) === i ? "" : bankTekst + "\n\n") + "Da låses året, og ingenting i det kan endres. Bare en administrator kan åpne det igjen.", "Ja, lås " + aar, "Nei, ikke ennå") !== "ja") return;
+      $("regnFerdig").disabled = true; meld("Lager siste utgave av Excel-arket …");
+      try { await Lager.gjorFerdig(aar, idag(), M365.epost()); await kasserer(); meld("Regnskapet for " + aar + " er ferdig og låst."); } catch (e) { await kasserer().catch(() => {}); meld("Året ble ikke låst: " + e.message, true); }
+    };
+  };
+  $("regnAar").onchange = vis; vis();
+}
+$("regnArk").onclick = () => aapneArk($("regnAar").value);
+$("regnAapne").onclick = async () => {
+  const aar = $("regnAar").value; if (await spor("Åpne regnskapet for " + aar + " igjen?", "Da kan kassereren endre i året. Har revisor allerede fått arket, må revisor få det på nytt. Det blir notert hvem som åpnet det.", "Ja, åpne", "Nei, behold låst", true) !== "ja") return;
+  try { await Lager.aapneAar(aar, idag(), M365.epost()); await kasserer(); meld("Regnskapet for " + aar + " er åpnet igjen."); } catch (e) { meld(e.message, true); }
+};
 $("bankSum").oninput = () => { $("bankSum").dataset.rort = "1"; }; // det som er skrevet, men ikke lagret, blir stående når listen oppdateres
 $("bankSkjema").onsubmit = async e => {
   e.preventDefault(); const t = $("bankSum").value.replace(/kr/i, "").trim(), aar = $("bankAar").value; let ore = null; try { if (t) ore = B.ore(t); } catch { ore = NaN; } if (t && !Number.isFinite(ore)) return meld("Beløpet er ikke gyldig. Skriv for eksempel 12 450,00.", true);
   $("bankLagre").disabled = true; meld("Lagrer …");
   try { await Lager.settBank(aar, t ? ore / 100 : null, idag(), M365.epost()); delete $("bankSum").dataset.rort; await kasserer(true); const feil = await Lager.lagOversikt().catch(e => e.message); meld(feil || (t ? "Summen fra banken er lagret, og Excel-arket er oppdatert." : "Summen fra banken er fjernet."), !!feil); }
-  catch (x) { meld(x.message, true); } finally { $("bankLagre").disabled = false; }
+  catch (x) { meld(x.message, true); } finally { $("bankLagre").disabled = $("bankSum").disabled; }
 };
 /* Kjøresatser. En ny sats gjelder bare turer fra og med datoen, aldri bakover. */
 const satsTekst = s => B.visKr(s.km) + " per km, og " + B.visKr(s.passasjer) + " per km for hver passasjer";
@@ -780,21 +812,25 @@ $("betalt").onclick = async () => {
   try {
     const valgt = (await Lager.lister()).filter(l => ids.has(l.id) && B.steg(l) === "betal"), pp = Samleliste.perPerson(valgt);
     if (valgt.length !== ids.size) { await kasserer(); return meld("Listen er endret av en annen. Se over og prøv igjen.", true); }
-    if (await spor("Er det betalt?", pp.map(p => p.navn + ": " + B.visKr(p.sum)).join("\n") + (pp.length > 1 ? "\nTil sammen: " + B.visKr(pp.reduce((s, p) => s + p.sum, 0)) : "") + "\n\nDa står det Utbetalt overalt, med dagens dato.", "Ja, utbetalt", "Nei, ikke ennå") === "ja") await merkBetalt(valgt);
+    // Datoen pengene gikk ut av banken. Er en utbetaling angret for å rette noe, foreslås den gamle datoen, så den ikke flytter seg til et nytt år.
+    const min = valgt.map(l => l.innsendt).sort().at(-1), gamle = [...new Set(valgt.map(l => (l.statuslogg || []).filter(s => s.foer).at(-1)?.foer || ""))], felt = el("input", { type: "date", min, max: idag(), value: gamle.length === 1 && gamle[0] ? gamle[0] : idag(), ariaLabel: "Datoen det ble betalt i banken" });
+    const svar = spor("Er det betalt?", pp.map(p => p.navn + ": " + B.visKr(p.sum)).join("\n") + (pp.length > 1 ? "\nTil sammen: " + B.visKr(pp.reduce((s, p) => s + p.sum, 0)) : "") + "\n\nDatoen det ble betalt i banken:\n", "Ja, utbetalt", "Nei, ikke ennå"); $("sporTekst").append(felt); if (await svar !== "ja") return;
+    if (!felt.value || felt.value < min || felt.value > idag()) return meld("Ble ikke merket. Datoen må være fra " + B.visDato(min) + " til i dag.", true);
+    await merkBetalt(valgt, felt.value);
   } catch (e) { meld("Ble ikke merket: " + e.message, true); }
 };
 // Går pengene til et annet kontonummer, står det ved navnet i kassererens liste.
 const hvemNavn = l => l.person.navn + (l.mottaker ? " (utbetales til " + l.mottaker.navn + ")" : "");
 /* Trykk på «Utbetalt» for å angre. */
-const betalKnapp = l => !l.utbetalt || !l.sum.sum || !erKasserer() ? merke(l) : el("button", { type: "button", className: "merke ok trykk", textContent: merke(l).textContent, ariaLabel: `Endre utbetalingen til ${B.mottaker(l).navn}`,
+const betalKnapp = l => !l.utbetalt || !l.sum.sum || !erKasserer() || B.laastAv(l) ? merke(l) : el("button", { type: "button", className: "merke ok trykk", textContent: merke(l).textContent, ariaLabel: `Endre utbetalingen til ${B.mottaker(l).navn}`,
   onclick: async e => { e.stopPropagation(); if (await spor("Vil du endre?", `${B.visKr(l.sum.sum)} til ${B.mottaker(l).navn} står som utbetalt ${B.visDato(l.utbetalt)}. Var det feil?`, "Ja, det er ikke betalt", "Nei, behold", true) !== "ja") return;
     try { meld("Lagrer …"); await Lager.angreUtbetalt(l.id, idag(), M365.epost()); await kasserer(); meld("Utbetalingen er angret. Excel-arket oppdateres …"); // lista først, Excel etterpå
       const feil = await Lager.lagOversikt().catch(x => x.message); meld("Utbetalingen er angret. " + (feil || "Excel-arket er oppdatert."), !!feil); } catch (x) { meld("Ble ikke endret: " + x.message, true); } } });
-async function merkBetalt(valgt) {
+async function merkBetalt(valgt, dato) {
   const sum = B.visKr(valgt.reduce((s, l) => s + l.sum.sum, 0));
   $("betalt").disabled = true; meld("Lagrer …");
   try {
-    const n = await Lager.merkUtbetalt(valgt.map(l => l.id), idag(), M365.epost()); await kasserer(); // lista oppdateres med en gang, Excel etterpå
+    const n = await Lager.merkUtbetalt(valgt.map(l => l.id), dato, M365.epost()); await kasserer(); // lista oppdateres med en gang, Excel etterpå
     const tekst = f => n === valgt.length ? sum + " er merket som utbetalt. " + f : `${n} av ${valgt.length} ble merket nå. Resten var allerede merket av en annen. ${f}`;
     meld(tekst("Excel-arket oppdateres …"), n !== valgt.length);
     const feil = await Lager.lagOversikt().catch(e => e.message); meld(tekst(feil || "Excel-arket er oppdatert."), n !== valgt.length || !!feil);
@@ -833,14 +869,15 @@ async function visArk(aar) {
   $("arkFaner").replaceChildren(); $("arkPlass").textContent = "Henter arket …";
   try {
     const alle = await Lager.lister(), bytes = await lagExcel(alle, await Lager.personer(), await Lager.avstemming(), aar, false, true, pdf => pdf.id ? "app:" + encodeURIComponent(pdf.id) : ""), bok = new ExcelJS.Workbook(); await bok.xlsx.load(bytes);
-    for (const w of bok.worksheets) w.getCell("B3").value = "Bare til å lese. Alt kommer fra appen.";
+    const ferdig = (await Lager.ferdigeAar())[aar]; for (const w of bok.worksheets) w.getCell("B3").value = ferdig ? `Regnskapet for ${aar} er ferdig og låst ${B.visDato(ferdig.dato)}.` : "Bare til å lese. Alt kommer fra appen.";
     if ($("arkVindu").open && $("arkAar").value === aar) Visning.vis(bok, $("arkFaner"), $("arkPlass"), OPPSETT.farge, (id, navn) => { const hent = () => Lager.hentPdf({ pdf: { id } }); if (bred.matches) iNettleser(hent()); else visStort(navn === "Åpne PDF" ? "Bilag" : navn, [{ type: "application/pdf", hent }]); });
   } catch (e) { $("arkPlass").textContent = "Arket kunne ikke vises: " + e.message; }
 }
-$("seExcel").onclick = async () => {
-  const naa = idag().slice(0, 4); $("arkAar").replaceChildren(el("option", { value: naa, textContent: naa })); $("arkVindu").showModal(); visArk(naa);
-  const aarene = await tidligereAar();
-  $("arkAar").append(...aarene.map(a => el("option", { value: a, textContent: a }))); $("arkAar").hidden = !aarene.length;
+$("seExcel").onclick = () => aapneArk(idag().slice(0, 4));
+async function aapneArk(aar) {
+  const naa = idag().slice(0, 4); $("arkAar").replaceChildren(el("option", { value: aar, textContent: aar })); $("arkVindu").showModal(); visArk(aar);
+  const aarene = [naa, ...await tidligereAar()], valgt = $("arkAar").value;
+  $("arkAar").replaceChildren(...aarene.map(a => el("option", { value: a, textContent: a }))); $("arkAar").value = valgt; $("arkAar").hidden = aarene.length < 2;
 };
 /* Brede ark: knapper for å bla sidelengs, for rullefeltet ligger helt nederst og er lett å overse. */
 const arkBla = () => { const p = $("arkPlass"), maks = p.scrollWidth - p.clientWidth; $("arkBla").hidden = maks < 2; $("arkVenstre").disabled = p.scrollLeft < 2; $("arkHoyre").disabled = p.scrollLeft > maks - 2; };
@@ -944,6 +981,7 @@ $("loggUt").onclick = () => M365.loggUt();
     aapen: AapenBok({ graf: M365.graf, hentExcel: async () => { await hentExcel(); return ExcelJS; } }), dagen: t => B.naa(t ? new Date(t) : new Date()).dato });
   $("hvem").textContent = M365.navn() + " (" + M365.epost() + ")"; document.querySelector("nav").hidden = false; $("mittSend").hidden = $("revSend").hidden = $("arkSend").hidden = !M365.harPost();
   visMeny(); sjekkRolle().catch(() => {});
+  await Lager.ferdigeAar().catch(() => {});
   await Lager.satser().then(visSatsaar).catch(() => meld("Kjøresatsene ble ikke hentet. Last siden på nytt.", true));
   addEventListener("hashchange", vis); vis().then(synk);
   document.addEventListener("visibilitychange", () => { if (document.hidden || !kanForlate()) return; M365.forny(); synk();
