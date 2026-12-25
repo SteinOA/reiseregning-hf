@@ -96,7 +96,7 @@ main:has(#send:not([hidden])) #melding{bottom:96px}
 @media(min-width:1000px){
 main:has(#kasserer:not([hidden])){max-width:1500px;padding-inline:28px}
 #kassererdel{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:28px;align-items:start}
-#detalj{display:block;position:sticky;top:12px;height:calc(100dvh - 24px);margin-top:26px}#detalj h2{margin:4px}
+#detalj{display:block;overscroll-behavior:auto;position:sticky;top:12px;height:calc(100dvh - 24px);margin-top:26px}#detalj h2{margin:4px}
 #innsendte table{width:100%;border-collapse:collapse;margin-bottom:14px}
 #innsendte :is(th,td){padding:8px;text-align:left;border-bottom:1px solid var(--kant)}#innsendte th{background:var(--soft);color:var(--blaa)}
 #innsendte :is(th,td):nth-child(5){text-align:right;white-space:nowrap}#innsendte td:nth-child(5){font-weight:700}#innsendte :is(td:nth-child(2),td:nth-child(4)){white-space:nowrap}
