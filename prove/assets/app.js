@@ -759,7 +759,7 @@ async function excelFil(egen, aar = idag().slice(0, 4)) {
 /* Til revisor: Excel-arket og alle bilagene i én fil. Bilagsnummeret i arket er lenke til bilaget. */
 async function revisorFil(aar, underveis) {
   const lister = (await Lager.lister()).filter(l => B.iBok(l, aar)); if (!lister.length) throw new Error("Ingenting er sendt inn i " + aar + ".");
-  const { filer, mangler } = await Lager.bilagsfiler(lister, underveis), ark = await lagExcel(lister, await Lager.personer(), await Lager.avstemming(), aar, false, true, new Map(filer.map(f => [f.id, f.navn])));
+  const { filer, mangler } = await Lager.bilagsfiler(lister, underveis), ark = await lagExcel(lister, await Lager.personer(), await Lager.avstemming(), aar, false, true, pdf => { const f = filer.find(f => f.id === pdf.id); return f ? "Bilag/" + f.navn : ""; });
   const tekst = ["Reiseregninger og kvitteringer, " + OPPSETT.lag + " " + aar, "", "1. Pakk ut hele filen først. Høyreklikk på den og velg «Pakk ut alle».", "2. Åpne Excel-arket.", "3. Trykk på bilagsnummeret i arket for å åpne bilaget.", "", "Bilagene ligger i mappen «Bilag». Hvert bilag heter det samme som bilagsnummeret i arket.",
     "Er et bilag lagt til senere, står det T1, T2 og så videre bak nummeret.", ...(mangler.length ? ["", "Disse bilagene ble ikke funnet: " + mangler.join(", ")] : [])].join("\r\n");
   return { antall: filer.length, mangler, navn: `Til revisor ${OPPSETT.bok} ${aar}.zip`, blob: lagZip([{ navn: "Les dette først.txt", bytes: new TextEncoder().encode("\ufeff" + tekst) }, { navn: `Reiseregninger og kvitteringer ${OPPSETT.bok} ${aar}.xlsx`, bytes: new Uint8Array(ark) }, ...filer.map(f => ({ navn: "Bilag/" + f.navn, bytes: f.bytes }))]) };
@@ -776,9 +776,9 @@ $("revLast").onclick = async () => {
 async function visArk(aar) {
   $("arkFaner").replaceChildren(); $("arkPlass").textContent = "Henter arket …";
   try {
-    const alle = await Lager.lister(), bytes = await lagExcel(alle, await Lager.personer(), await Lager.avstemming(), aar, false, true), bok = new ExcelJS.Workbook(); await bok.xlsx.load(bytes);
+    const alle = await Lager.lister(), bytes = await lagExcel(alle, await Lager.personer(), await Lager.avstemming(), aar, false, true, pdf => pdf.id ? "app:" + encodeURIComponent(pdf.id) : ""), bok = new ExcelJS.Workbook(); await bok.xlsx.load(bytes);
     for (const w of bok.worksheets) w.getCell("B3").value = "Bare til å lese. Alt kommer fra appen.";
-    if ($("arkVindu").open && $("arkAar").value === aar) Visning.vis(bok, $("arkFaner"), $("arkPlass"), OPPSETT.farge);
+    if ($("arkVindu").open && $("arkAar").value === aar) Visning.vis(bok, $("arkFaner"), $("arkPlass"), OPPSETT.farge, (id, navn) => { const hent = () => Lager.hentPdf({ pdf: { id } }); if (bred.matches) iNettleser(hent()); else visStort(navn === "Åpne PDF" ? "Bilag" : navn, [{ type: "application/pdf", hent }]); });
   } catch (e) { $("arkPlass").textContent = "Arket kunne ikke vises: " + e.message; }
 }
 $("seExcel").onclick = async () => {
