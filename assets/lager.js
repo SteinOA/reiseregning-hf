@@ -187,7 +187,7 @@
         for (const e of folk) {
           for (const x of await lesAlle(await mappe(P(e) + "tillegg"))) { const l = fasit.get(x.liste); if (l && l.eier === e && !(l.tillegg || []).some(y => y.id === x.id)) try { fasit.set(l.id, await taImotTillegg(e, x)); nye++; } catch (f) { feil.push(e + ": " + f.message); } }
         }
-        await speilAlle(); sistMottatt = Date.now();
+        await speilAlle(); for (const e of folk) await ryddSendt(e).catch(() => {}); sistMottatt = Date.now();
       } finally { await slettId(min.id).catch(() => {}); }
       return { nye, feil };
     }
@@ -247,6 +247,12 @@
     }
     async function speilAlle() {
       for (const p of await mappe(innsendt)) { const [l] = await lesAlle([p]); if (!speilet.has(p.id + p.eTag)) await speil(l, p.eTag).then(() => speilet.add(p.id + p.eTag), () => {}); }
+    }
+    /* PDF-en uten nummer slettes når den med nummer ligger i Bilag, så personen bare har én. Det som ble sendt inn, står fortsatt i sendt/<id>.json, med kvitteringsbildene. */
+    async function ryddSendt(e) {
+      const gamle = (await filerI(P(e) + "sendt")).filter(f => /\.pdf$/i.test(f.name)); if (!gamle.length) return;
+      const status = new Map((await lesAlle(await mappe(P(e) + "status"))).map(l => [l.id, l])), nye = new Set((await Promise.all(aarene().map(a => filerI("Personer/" + e + "/Bilag/" + a)))).flat().map(f => f.id));
+      for (const f of gamle) if (nye.has(status.get(f.name.slice(0, -4))?.pdf?.id)) await slettId(f.id);
     }
     const speilet = new Set(); let speiling = Promise.resolve();
     /* Fasiten skrives først. Kopien kommer rett etter, uten at kassereren må vente. */
@@ -464,7 +470,13 @@
       const bytt = fil => graf("PUT", drev + "/items/" + fil.id + "/content", { kropp: blob, type: "application/pdf" }); await bytt(await pdfFil(id, regnskapSteder())); if (!l || !gyldigMappe(l.eier)) return;
       await speiling; const p = await post(P(l.eier) + "status/" + l.id + ".json"), kopi = p && (await lesJson(p)).kopier?.[id]; if (kopi) await bytt(await pdfFil(kopi.id, egneSteder(l.eier))); // kopien hos den som sendte inn
     };
-    async function hentPdf(liste) { return hentFil((await pdfFil(liste.pdf.id))["@microsoft.graph.downloadUrl"]); }
+    async function hentPdf(liste) {
+      const hent = async id => hentFil((await pdfFil(id))["@microsoft.graph.downloadUrl"]);
+      try { return await hent(liste.pdf.id); }
+      catch (e) { // kassereren har åpnet appen mens siden sto oppe: den med nummer har tatt over
+        const ny = e.status === 403 && liste.turer && liste.eier === bruker && (await mine()).find(l => l.id === liste.id); if (!ny || ny.pdf.id === liste.pdf.id) throw e; return hent(ny.pdf.id);
+      }
+    }
 
     /* Bilagene til listene, hvert med bilagsnummeret som navn, til filen revisor får. mangler: numre der PDF-en ikke ligger i årsmappen lenger. */
     async function bilagsfiler(lister, underveis = () => {}) {

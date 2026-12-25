@@ -560,7 +560,7 @@ async function lagPdfer(person, turer, dato, klokken, mottaker) {
 /* Sendes fra den som er logget inn: kvittering til en selv, og det samme til kassereren med lenke rett til kassererdelen. Microsoft tar bare imot små vedlegg her, så en stor PDF sendes som lenke. */
 async function sendKvittering(liste, pdf) {
   const b64 = pdf.size > 2_900_000 ? "" : await new Promise((ok, feil) => { const r = new FileReader(); r.onload = () => ok(r.result.split(",")[1]); r.onerror = () => feil(r.error); r.readAsDataURL(pdf); });
-  const app = location.origin + location.pathname, lenke = b64 ? "" : liste.pdf.adresse, meg = M365.epost();
+  const app = location.origin + location.pathname, lenke = b64 ? "" : "app", meg = M365.epost();
   // Kassereren får bare et varsel uten personopplysninger. Det går til den eller dem som har rollen Kasserer under Personer, med adresse i laget. Ellers går det til adressen i oppsettet.
   const egen = a => a.endsWith("@" + OPPSETT.postDomene); // varselet går bare til adresser i laget
   const kass = await Lager.kontakt().then(alle => alle.map(p => (p.epost || "").toLowerCase()).filter(a => a && (!OPPSETT.postDomene || egen(a))), () => []);

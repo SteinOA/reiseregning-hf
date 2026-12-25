@@ -5,7 +5,7 @@
 })(typeof self !== "undefined" ? self : this, function (B) {
   "use strict";
   // liste = innsendt liste, org = navnet på laget. PDF-en legges ved, derfor vises bare slutten av kontonummeret her.
-  // lenke brukes i stedet for vedlegg når PDF-en er for stor til å sendes.
+  // lenke (en adresse, eller «app» for å vise til appen) brukes i stedet for vedlegg når PDF-en er for stor til å sendes.
   // app = adressen til appen. tilKasserer: samme innhold, skrevet til kassereren.
   const trygg = t => t.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   /* Samme tekst som HTML. Adresser vises aldri; de ligger bak en knapp (appen) eller en kort lenke (PDF-en). */
@@ -31,7 +31,7 @@
       l.push("Kvitteringer: " + (t.kvitteringer.length || "ingen"), "Sum: " + B.visKr(b.sum), "");
     });
     l.push(...(liste.sum.sum ? ["Totalt å utbetale: " + B.visKr(liste.sum.sum), "Utbetales til " + (liste.mottaker ? liste.mottaker.navn + ", " : "") + (tilKasserer ? "konto som slutter på " + B.mottaker(liste).konto.slice(-5) + "." : "konto " + B.mottaker(liste).konto + ". Stemmer ikke kontonummeret, si fra til kassereren med en gang.")] : ["Ingenting skal utbetales. Dette er bare kvitteringer."]), "",
-      lenke ? "Alt som er sendt inn, ligger her: " + lenke : "Alt som er sendt inn, ligger ved som PDF.", ...(app ? ["", (tilKasserer ? "Åpne kassererdelen i appen: " : "Åpne appen: ") + app, ""] : []), ...(tilKasserer ? [] : ["Er noe feil? Ta kontakt med kassereren: " + [kasserer.navn, kasserer.telefon, kasserer.epost].filter(Boolean).join(", ") + ".", "", "Hilsen", org]));
+      lenke === "app" ? "PDF-en er for stor til å legges ved. Du finner den i appen, under «Sendt inn»." : lenke ? "Alt som er sendt inn, ligger her: " + lenke : "Alt som er sendt inn, ligger ved som PDF.", ...(app ? ["", (tilKasserer ? "Åpne kassererdelen i appen: " : "Åpne appen: ") + app, ""] : []), ...(tilKasserer ? [] : ["Er noe feil? Ta kontakt med kassereren: " + [kasserer.navn, kasserer.telefon, kasserer.epost].filter(Boolean).join(", ") + ".", "", "Hilsen", org]));
     return { emne: (tilKasserer ? "Fra " + liste.person.navn + ": " : "Mottatt: ") + (B.bilagene(liste) ? "bilag " + B.bilagene(liste) + ", " : "") + B.ord(liste.turer).navn + " " + B.visDato(liste.innsendt) + ", " + (liste.sum.sum ? B.visKr(liste.sum.sum) : "utbetales ikke"), tekst: l.join("\n"), html: somHtml(l, app, lenke, farge), vedlegg: liste.filnavn };
   }
   /* Varsel til kassereren. Bare beskjed om at noe er kommet, ingen navn, beløp eller vedlegg. Alt annet ser kassereren i appen. */
