@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="assets/icon-192.png?v=2">
 <link rel="apple-touch-icon" href="assets/icon-180.png?v=2">
-<link rel="stylesheet" href="assets/stil.css?v=8b1b698">
+<link rel="stylesheet" href="assets/stil.css?v=0a4e57c">
 </head>
 <body>
 <svg hidden aria-hidden="true">
@@ -231,12 +231,14 @@
   <h2>3. Ferdig</h2>
   <p>Står noe som utbetalt ved en feil, trykker du på «Utbetalt» for å angre.</p>
   <div id="innsendte"></div>
+  <h2>Kontroll mot banken</h2>
+  <p>Skriv summen av det som er betalt ut fra banken i året. Appen viser om den stemmer med det som er merket som utbetalt.</p>
+  <form id="bankSkjema" autocomplete="off" novalidate><div class="field"><label for="bankAar">År</label><select id="bankAar"></select></div><div class="field"><label for="bankSum">Betalt ut fra banken (kr)</label><input id="bankSum" name="bankSum" inputmode="decimal" maxlength="14"></div><button type="submit" class="btn" id="bankLagre">Lagre</button></form>
+  <p id="bankSvar" role="status"></p>
   <h2>Excel-arket</h2>
-  <p>Arket viser hele året samlet. Her ser du på det, uten å kunne skrive i det og uten at noe lastes ned. Kontroll og utbetaling merkes bare i appen.</p>
+  <p>Arket viser hele året samlet og oppdateres av seg selv. Det er bare til å lese. Alt du skal endre, endrer du i appen.</p>
   <button type="button" class="btn hoved" id="seExcel">Se på Excel-arket</button>
-  <p>Skal du skrive noe i arket, åpner du det på SharePoint. Du kan bare skrive i de gule feltene:</p>
-  <ul><li><strong>Arket for året, for eksempel «År 2026»:</strong> summen som er betalt ut fra banken.</li><li><strong>Arket «Personer»:</strong> navn, kontonummer og adresse til dem som ikke har fylt det ut selv.</li></ul>
-  <p>Det du skriver, lagres av seg selv. Åpner du arket i Excel på PC-en, må «Lagre automatisk» øverst til venstre være slått på. Appen henter det du har skrevet, neste gang du åpner denne siden.</p>
+  <p>Det samme arket ligger også på SharePoint.</p>
   <div class="knapper"><a class="btn" id="aapneExcel" target="_blank" rel="noopener">Åpne Excel-arket</a><a class="btn" id="aapneExcel2" target="_blank" rel="noopener" hidden>Åpne Excel i fjor</a><a class="btn" id="aapneMappe" target="_blank" rel="noopener" hidden>Åpne mappen på SharePoint</a></div>
   <p>Alle bilagene ligger som PDF i mappen for året, ved siden av Excel-arket. Filnavnet begynner med bilagsnummeret som står i arket.</p>
   <details class="kopi" id="tilRevisor"><summary>Send eller last ned arket</summary>
@@ -301,19 +303,19 @@
   <p id="sporTekst"></p>
   <div id="sporKnapper"></div>
 </dialog>
-<script src="assets/oppsett.js?v=8b1b698"></script>
-<script src="assets/msal-browser.min.js?v=8b1b698"></script>
-<script src="assets/m365.js?v=8b1b698"></script>
-<script src="assets/beregning.js?v=8b1b698"></script>
-<script src="assets/pdf-lib.min.js?v=8b1b698"></script>
-<script src="assets/pdf.js?v=8b1b698"></script>
-<script src="assets/samleliste.js?v=8b1b698"></script>
-<script src="assets/oversikt.js?v=8b1b698"></script>
-<script src="assets/visning.js?v=8b1b698"></script>
-<script src="assets/epost.js?v=8b1b698"></script>
-<script src="assets/aapenbok.js?v=8b1b698"></script>
-<script src="assets/lager.js?v=8b1b698"></script>
-<script src="assets/zip.js?v=8b1b698"></script>
-<script src="assets/app.js?v=8b1b698"></script>
+<script src="assets/oppsett.js?v=0a4e57c"></script>
+<script src="assets/msal-browser.min.js?v=0a4e57c"></script>
+<script src="assets/m365.js?v=0a4e57c"></script>
+<script src="assets/beregning.js?v=0a4e57c"></script>
+<script src="assets/pdf-lib.min.js?v=0a4e57c"></script>
+<script src="assets/pdf.js?v=0a4e57c"></script>
+<script src="assets/samleliste.js?v=0a4e57c"></script>
+<script src="assets/oversikt.js?v=0a4e57c"></script>
+<script src="assets/visning.js?v=0a4e57c"></script>
+<script src="assets/epost.js?v=0a4e57c"></script>
+<script src="assets/aapenbok.js?v=0a4e57c"></script>
+<script src="assets/lager.js?v=0a4e57c"></script>
+<script src="assets/zip.js?v=0a4e57c"></script>
+<script src="assets/app.js?v=0a4e57c"></script>
 </body>
 </html>

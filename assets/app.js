@@ -627,6 +627,7 @@ async function kasserer(behold) { // behold: innholdet ved siden av blir ståend
     el("div", { className: "mid" }, el("strong", { textContent: hvemNavn(l) }), el("small", { textContent: `${B.bilagene(l) ? "Bilag " + B.bilagene(l) + " · " : ""}Sendt ${B.visInnsendt(l)} · ${innhold(l)}` }), betalKnapp(l), seKnapp(l)),
     el("span", { className: "belop", textContent: sum(l) })))));
   if (ferdige.length > 10) $("innsendte").append(el("button", { type: "button", className: "btn", id: "visAlleSendt", textContent: visAlleSendt ? "Vis bare de siste" : `Vis alle (${ferdige.length})`, onclick: () => { visAlleSendt = !visAlleSendt; kasserer(); } }));
+  await visBank(lister);
   Lager.oversiktAdresser().catch(() => []).then(b => ["aapneExcel", "aapneExcel2"].forEach((id, i) => { $(id).hidden = !b[i] || !/^https:\/\/[\w.-]+\.sharepoint\.com\//i.test(b[i].adresse); if (b[i]) { $(id).href = b[i].adresse; $(id).textContent = "Åpne Excel " + b[i].aar + " på SharePoint"; } }));
   // Mappen med Excel-bøkene og PDF-ene, for dem som vil se alt som ligger der.
   M365.graf("GET", "/drives/" + OPPSETT.driveId + "/items/" + OPPSETT.mappeId + "?$select=webUrl").then(m => { $("aapneMappe").href = m.webUrl; $("aapneMappe").hidden = false; }, () => {});
@@ -663,15 +664,31 @@ async function lagreRoller(gjor, ferdig) {
   try { await gjor(); } catch (e) { await kasserer().catch(() => {}); return meld(e.message, true); }
   const feil = await Lager.lagOversikt().catch(e => e.message); await kasserer(); meld(ferdig + " " + (feil || ""), !!feil);
 }
-/* Det som er valgt eller skrevet i Excel, hentes når appen åpnes, når den tas fram igjen og når kassererdelen åpnes. Gjelder alle, så den som har sendt inn, også ser utbetalingen. */
 for (const id of ["avreiseErr", "uDatoErr"]) $(id).textContent = `Velg en dato i ${Object.keys(B.SATSER).join(" eller ")}, ikke fram i tid.`; // årene som har sats
+/* Kontroll mot banken: summen fra banken mot det som er merket som utbetalt i året. */
+const betaltI = (lister, aar) => lister.filter(l => (l.utbetalt || "").startsWith(aar)).reduce((s, l) => s + l.sum.sum, 0);
+async function visBank(lister) {
+  const naa = idag().slice(0, 4), aarene = [naa, ...new Set(lister.map(l => (l.utbetalt || "").slice(0, 4)).filter(a => a && a < naa))].sort().reverse(), valgt = aarene.includes($("bankAar").value) ? $("bankAar").value : naa, alle = await Lager.avstemming();
+  $("bankAar").replaceChildren(...aarene.map(a => el("option", { value: a, textContent: a }))); $("bankAar").value = valgt;
+  const vis = () => { const aar = $("bankAar").value, i = betaltI(lister, aar), kr = alle[aar] ?? null, bank = kr == null ? null : Math.round(kr * 100), ulik = bank == null ? 0 : bank - i;
+    $("bankSum").value = bank == null ? "" : B.visKr(bank).replace(" kr", ""); $("bankSvar").className = bank == null ? "" : ulik ? "ulik" : "lik";
+    $("bankSvar").textContent = `Merket som utbetalt i appen i ${aar}: ${B.visKr(i)}. ` + (bank == null ? "Summen fra banken er ikke fylt ut." : ulik ? `Stemmer ikke. Banken viser ${B.visKr(Math.abs(ulik))} ${ulik > 0 ? "mer" : "mindre"}.` : "Stemmer med banken."); };
+  $("bankAar").onchange = vis; vis(); $("bankSkjema").hidden = !erKasserer();
+}
+$("bankSkjema").onsubmit = async e => {
+  e.preventDefault(); const t = $("bankSum").value.replace(/kr/i, "").trim(), aar = $("bankAar").value; let ore = null; try { if (t) ore = B.ore(t); } catch { ore = NaN; } if (t && !Number.isFinite(ore)) return meld("Beløpet er ikke gyldig. Skriv for eksempel 12 450,00.", true);
+  $("bankLagre").disabled = true; meld("Lagrer …");
+  try { await Lager.settBank(aar, t ? ore / 100 : null, idag(), M365.epost()); await kasserer(true); const feil = await Lager.lagOversikt().catch(e => e.message); meld(feil || (t ? "Summen fra banken er lagret, og Excel-arket er oppdatert." : "Summen fra banken er fjernet."), !!feil); }
+  catch (x) { meld(x.message, true); } finally { $("bankLagre").disabled = false; }
+};
+/* Den nye Excel-boken lages første gang noen åpner appen i et nytt år. */
 let synker = null;
 const synk = () => synker ||= (async () => {
-  const n = await Lager.hentFraExcel(); if (!n && !await Lager.nyttAar()) return;
+  if (!await Lager.nyttAar()) return;
   const feil = await Lager.lagOversikt().catch(e => e.message); if (document.querySelector("dialog[open]")) return;
-  if (!$("kasserer").hidden) { await kasserer(); meld((n ? antall(n, "endring", "endringer") + " hentet fra Excel. " : "Ny Excel-bok for " + idag().slice(0, 4) + " er laget. ") + (feil || "Alle arkene er oppdatert."), !!feil); }
+  if (!$("kasserer").hidden) { await kasserer(); meld(feil || "Ny Excel-bok for " + idag().slice(0, 4) + " er laget.", !!feil); }
   else if (!$("hjem").hidden) { await hjem(); visUtbetalt(mineSendte); }
-})().catch(e => { if (!$("kasserer").hidden) meld("Kunne ikke hente fra Excel: " + e.message, true); }).finally(() => { synker = null; });
+})().catch(e => { if (!$("kasserer").hidden) meld("Excel-boken for det nye året ble ikke laget: " + e.message, true); }).finally(() => { synker = null; });
 /* Personer som kassereren legger inn. De kommer rett inn i Excel-boken. */
 let personen;
 const FELT = { navn: "folkNavn", konto: "folkKonto", telefon: "folkTelefon", adresse: "folkAdresse", postnr: "folkPost", sted: "folkSted", epost: "folkEpost" };
@@ -884,8 +901,8 @@ $("loggUt").onclick = () => M365.loggUt();
     addEventListener("hashchange", ute); ute(); return;
   }
   innlogget = true;
-  Lager = lagLager({ graf: M365.graf, hentFil: M365.hentFil, driveId: OPPSETT.driveId, mappeId: OPPSETT.mappeId, serie: OPPSETT.serie, bok: OPPSETT.bok, bruker: M365.id(), excel: lagExcel, lesExcel: async fil => { await hentExcel(); return Oversikt.endringer(ExcelJS, await fil.arrayBuffer()); },
-    aapen: { ...AapenBok({ graf: M365.graf, hentExcel: async () => { await hentExcel(); return ExcelJS; } }), endringer: bok => Oversikt.endringer(null, null, bok) }, dagen: t => B.naa(t ? new Date(t) : new Date()).dato });
+  Lager = lagLager({ graf: M365.graf, hentFil: M365.hentFil, driveId: OPPSETT.driveId, mappeId: OPPSETT.mappeId, serie: OPPSETT.serie, bok: OPPSETT.bok, bruker: M365.id(), excel: lagExcel,
+    aapen: AapenBok({ graf: M365.graf, hentExcel: async () => { await hentExcel(); return ExcelJS; } }), dagen: t => B.naa(t ? new Date(t) : new Date()).dato });
   $("hvem").textContent = M365.navn() + " (" + M365.epost() + ")"; document.querySelector("nav").hidden = false; $("mittSend").hidden = $("revSend").hidden = $("arkSend").hidden = !M365.harPost();
   visMeny(); sjekkRolle().catch(() => {});
   addEventListener("hashchange", vis); vis().then(synk);

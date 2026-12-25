@@ -1,6 +1,6 @@
 /* Reiseregning – skriver rett inn i en Excel-bok som er åpen hos noen. Microsoft lar ingen bytte ut filen da, men celler kan endres mens flere jobber i den.
    Appen lager boken ferdig som vanlig (bytes), sammenligner med det som står i den åpne boken, og endrer bare det som er forskjellig. Rader settes inn og slettes, så det andre holder på med, flytter seg med.
-   Blokken «Legg til person» røres ikke: der kan noen holde på å skrive. Boken blir helt ny igjen neste gang noe skjer mens den er lukket. */
+   Boken blir helt ny igjen neste gang noe skjer mens den er lukket. */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.AapenBok = factory();
@@ -9,7 +9,6 @@
   const bokstav = n => { let s = ""; for (; n; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };
   const kolonne = s => [...s].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
   const adr = (r1, k1, r2, k2) => `${bokstav(k1)}${r1}:${bokstav(k2)}${r2}`;
-  const json = v => { if (typeof v === "string" && v[0] === "{") try { return JSON.parse(v); } catch { } return null; };
 
   // Apostrof foran betyr tekst i Excel. Trengs når noe ellers kan bli lest som tall, dato eller formel.
   const tekst = t => /^[a-zæøå][a-zæøå ]*$/i.test(t) && !/^(true|false|sann|usann)$/i.test(t) ? t : "'" + t;
@@ -33,12 +32,10 @@
   }
   const lik = (a, b) => {
     b = synlig(b); if (a === b) return true; if (typeof a === "number" && typeof b === "number") return Math.abs(a - b) < 1e-6;
-    const x = json(a), y = json(b); if (x && y) { delete x.bok; delete y.bok; return JSON.stringify(x) === JSON.stringify(y); }
     return typeof a === "string" && typeof b === "string" && a[0] === "=" && a.replace(/\s/g, "").toUpperCase() === b.replace(/\s/g, "").toUpperCase();
   };
   /* Hvem raden gjelder, så samme rad kjennes igjen selv om noe i den er endret. */
   const nokkel = rad => {
-    for (const v of rad) { const j = json(v); if (j) return j.ny ? "ny" : "j" + (j.sak || j.id || j.aar); }
     const b = String(synlig(rad[2] ?? "")); return /^Sum \d/.test(b) ? b.replace(/\d+/, "") .replace(/(tur|turer|kvittering|kvitteringer)$/, m => m[0]) : b;
   };
   /* Hvilke rader står igjen (lengste felles rekke), og hva må settes inn og slettes. Gir [{ fra, gamle, nye, til }] for hvert hull. */
@@ -81,9 +78,7 @@
     async function aapne(filId, drev) {
       const bok = drev + "/items/" + filId + "/workbook", okt = (await graf("POST", bok + "/createSession", { kropp: { persistChanges: true } })).id;
       const navn = (await kjor(okt, [["GET", bok + "/worksheets?$select=name"]]))[0].value.map(x => x.name), rader = await lesArk(bok, okt, navn);
-      // Samme form som ExcelJS, så Oversikt.endringer() kan lese den.
-      const somBok = { worksheets: navn.map(n => ({ name: n, eachRow: f => rader[n].forEach((r, nr) => nr && f({ getCell: k => ({ value: synlig(r[k] ?? null) }) }, nr)) })), getWorksheet: n => somBok.worksheets.find(w => w.name === n) };
-      return { somBok, skriv: bytes => skriv(bok, okt, navn, rader, bytes), lukk: () => kjor(okt, [["POST", bok + "/closeSession", {}]]).catch(() => {}) };
+      return { skriv: bytes => skriv(bok, okt, navn, rader, bytes), lukk: () => kjor(okt, [["POST", bok + "/closeSession", {}]]).catch(() => {}) };
     }
 
     async function skriv(bok, okt, navn, lest, bytes) {
@@ -109,7 +104,7 @@
             aapent = true; await kjor(okt, [laas, ...rekke]); der = (await lesArk(bok, okt, [n]))[n]; if (paaPlass()) break; if (i > 1) throw new Error("Radene i boken lot seg ikke ordne.");
           }
           const celler = [];
-          B.forEach((rad, i) => { const r = i + 1; if (json(rad[13]?.v)?.ny) return; rad.forEach((c, k) => { if (k < 2) return; const ulik = !lik(c.v, der[r]?.[k] ?? ""); if (ulik || helt.has(r)) celler.push({ r, k, c, pynt: helt.has(r) || typeof c.v === "string" }); }); });
+          B.forEach((rad, i) => { const r = i + 1; rad.forEach((c, k) => { if (k < 2) return; const ulik = !lik(c.v, der[r]?.[k] ?? ""); if (ulik || helt.has(r)) celler.push({ r, k, c, pynt: helt.has(r) || typeof c.v === "string" }); }); });
           if (!celler.length) continue;
           endret++; const ut = aapent ? [] : [laas]; aapent = true;
           const r1 = Math.min(...celler.map(x => x.r)), r2 = Math.max(...celler.map(x => x.r)), k1 = Math.min(...celler.map(x => x.k)), k2 = Math.max(...celler.map(x => x.k)), tom = () => Array.from({ length: r2 - r1 + 1 }, () => Array(k2 - k1 + 1).fill(null));

@@ -16,8 +16,8 @@
   const aarFor = l => { const t = l.turer[0]; return (t && t.type === "utlegg" && t.kort !== "eget" && t.kort !== "annet" ? t.avreise : l.innsendt).slice(0, 4); }; // likt med aar() i beregning.js
   const filnavn = t => t.replace(/["*:<>?/\\|#%~&{}]/g, "-").replace(/\s+/g, " ").trim();
 
-  /* graf(metode, sti, {kropp,type,hvis}), hentFil(adresse) → Blob, bruker = fast bruker-id, excel(lister, personer, avstemming, år) → bytes, lesExcel(Blob) → det som er endret i Excel, dagen(tidspunkt) → norsk dato */
-  return function lagLager({ graf, hentFil, driveId, mappeId, serie, bok, bruker, excel, lesExcel = async () => [], aapen = null, dagen = t => (t || new Date().toISOString()).slice(0, 10), vent = ms => new Promise(ok => setTimeout(ok, ms)) }) {
+  /* graf(metode, sti, {kropp,type,hvis}), hentFil(adresse) → Blob, bruker = fast bruker-id, excel(lister, personer, avstemming, år) → bytes, dagen(tidspunkt) → norsk dato */
+  return function lagLager({ graf, hentFil, driveId, mappeId, serie, bok, bruker, excel, aapen = null, dagen = t => (t || new Date().toISOString()).slice(0, 10), vent = ms => new Promise(ok => setTimeout(ok, ms)) }) {
     const drev = "/drives/" + driveId, kladder = "Appdata/kladder/" + bruker, innsendt = "Appdata/innsendt";
     const sti = s => drev + "/items/" + mappeId + ":/" + s.split("/").map(d => { if (!d || d === "." || d === "..") throw nekt(); return encodeURIComponent(d); }).join("/");
     // Navn og ID-er som står i filene i mappen, kan andre ha endret. De brukes bare når fila faktisk ligger der den skal.
@@ -194,21 +194,6 @@
         return krevAdmin(alle, ut, domene);
       });
 
-    /* Henter inn personer og banktall som er skrevet i Excel. Status og hake endres bare i appen. `excel` på personen husker hva som alt er hentet, så en gammel fil aldri overskriver noe nyere fra appen. */
-    const fraExcel = async fil => fil ? fraEndringer(await lesExcel(await hentFil(fil["@microsoft.graph.downloadUrl"])), fil) : 0;
-    async function fraEndringer(alt, fil) {
-      const nye = alt.filter(e => e.id); let antall = 0, status = 0;
-      const bank = alt.filter(e => e.aar); if (bank.length) { const naa = await avstemming(), ny = { ...naa, ...Object.fromEntries(bank.map(e => [e.aar, e.bank])) }; if (JSON.stringify(ny) !== JSON.stringify(naa)) { await skrivJson(AVSTEMMING, ny); status++; } }
-      if (!nye.length) return status;
-      const flett = alle => { antall = 0; const ut = [...alle];
-        for (const e of nye) {
-          let i = ut.findIndex(p => p.id === e.id); if (i < 0) { if (!e.ny) continue; i = ut.push({ id: e.id }) - 1; }
-          const p = ut[i], felt = Object.fromEntries(Object.entries(e.felt).filter(([f, v]) => (p.excel || {})[f] !== v && !(f === "epost" && (p.roller || []).includes("Administrator")))) /* adressen til en administrator endres bare i appen */; if (!Object.keys(felt).length) continue;
-          ut[i] = { ...p, ...felt, excel: { ...p.excel, ...felt } }; antall++;
-        }
-        return ut; };
-      flett(await personer()); if (antall) await endrePersoner(flett); return antall + status;
-    }
     /* Kassererens hake på ett bilag. Gir null når ingenting ble endret. */
     async function settKontroll(id, sak, paa, dato, av) {
       const navn = innsendt + "/" + id + ".json";
@@ -248,13 +233,18 @@
       }
       throw new Error("Det ble ikke lagret. Prøv igjen.");
     }
-    // Beløp fra banken, skrevet på årsarkene: { "2026": 1234.5 }. Skrives bare i Excel.
+    // Beløp fra banken for hvert år, i kroner: { "2026": 1234.5, logg: [...] }. Fylles ut i appen.
     const AVSTEMMING = "Appdata/avstemming.json", avstemming = async () => { const p = await post(AVSTEMMING); return p ? lesJson(p) : {}; };
-    /* Én Excel-bok for hvert år. Årets bok og fjorårets leses og lages på nytt hver gang. Eldre bøker lages bare på nytt når noe i dem ikke er betalt, eller er betalt i år. */
+    async function settBank(aar, bank, dato, av) {
+      for (let i = 0; i < 6; i++) {
+        const p = await post(AVSTEMMING), naa = p ? await lesJson(p) : {}, ny = { ...naa, [aar]: bank, logg: [...naa.logg || [], { aar, bank, dato, av }] };
+        try { await skrivJson(AVSTEMMING, ny, p && p.eTag, p ? null : "fail"); return ny; } catch (e) { if (e.status !== 409 && e.status !== 412) throw e; await vent(200 * i); }
+      }
+      throw new Error("Beløpet ble ikke lagret. Prøv igjen.");
+    }
+    /* Én Excel-bok for hvert år. Årets bok og fjorårets lages på nytt hver gang. Ingenting leses fra dem. Eldre bøker lages bare på nytt når noe i dem ikke er betalt, eller er betalt i år. */
     const BOK = aar => `Reiseregninger og kvitteringer ${bok} ${aar}.xlsx`, iAar = () => dagen().slice(0, 4), aktuelle = () => [iAar(), String(iAar() - 1)];
     const oversiktAdresser = async () => (await Promise.all(aktuelle().map(async aar => ({ aar, adresse: (await post(BOK(aar)))?.webUrl })))).filter(b => b.adresse);
-    const sistLest = {}; // en bok lastes ned bare når den er endret siden sist
-    async function hentFraExcel() { let n = 0; for (const aar of aktuelle()) { const fil = await post(BOK(aar)); if (!fil || fil.eTag === sistLest[aar]) continue; n += await fraExcel(fil); sistLest[aar] = fil.eTag; } return n; }
     /* Sant når året har skiftet og den nye boken ikke er laget. */
     const nyttAar = async () => { const [naa, foer] = aktuelle(); return !await post(BOK(naa)) && !!await post(BOK(foer)); };
 
@@ -267,7 +257,7 @@
       }
       let okt;
       try {
-        okt = await aapen.aapne(fil.id, drev); await fraEndringer(await aapen.endringer(okt.somBok), { ...fil, lastModifiedDateTime: undefined }); // det som står i boken nå, hentes først
+        okt = await aapen.aapne(fil.id, drev);
         const lister = (await lesAlle(await mappe(innsendt))).sort((a, b) => a.id.localeCompare(b.id));
         await okt.skriv(await excel(lister, await personer(), await avstemming(), aar));
       } finally { if (okt) await okt.lukk(); await slettId(min.id).catch(() => {}); }
@@ -279,7 +269,7 @@
       const leses = new Set(aktuelle());
       for (let i = 0; i < 6; i++) {
         if (i) await vent(300 * i + Math.random() * 700);
-        const gamle = {}; for (const aar of leses) await fraExcel(gamle[aar] = await post(BOK(aar))); // det som er skrevet i Excel, hentes før boken erstattes
+        const gamle = {}; for (const aar of leses) gamle[aar] = await post(BOK(aar));
         const poster = await mappe(innsendt), lister = (await lesAlle(poster)).sort((a, b) => a.id.localeCompare(b.id)), aarene = new Set([iAar()]);
         for (const l of lister) { const aar = aarFor(l), fjor = aktuelle()[1]; if (aar < iAar() && (aar === fjor || l.innsendt >= fjor || (l.utbetalt ? l.utbetalt >= fjor : l.sum.sum))) aarene.add(aar); }
         if (gamle[aktuelle()[1]]) aarene.add(aktuelle()[1]); // også når siste liste i den er slettet
@@ -368,6 +358,6 @@
       return { filer, mangler };
     }
 
-    return { hentPdf, bilagsfiler, byttPdf, turer, tur, medFiler, lagreTur, slettTur, kast, hentTilbake, botte, person, lagrePerson, lister, sendInn, lagOversikt, oversiktAdresser, merkUtbetalt, angreUtbetalt, merkSett, settKontroll, rettBelop, avvis, avstemming, personer, nyttAar, hentFraExcel, lagrePersonen, settRoller, lagreEgen, omMeg, fjernPersonen, leggTilBilag, slettProver };
+    return { hentPdf, bilagsfiler, byttPdf, turer, tur, medFiler, lagreTur, slettTur, kast, hentTilbake, botte, person, lagrePerson, lister, sendInn, lagOversikt, oversiktAdresser, merkUtbetalt, angreUtbetalt, merkSett, settKontroll, rettBelop, avvis, avstemming, settBank, personer, nyttAar, lagrePersonen, settRoller, lagreEgen, omMeg, fjernPersonen, leggTilBilag, slettProver };
   };
 });

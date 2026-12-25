@@ -4,10 +4,8 @@
   else root.Oversikt = factory(root.Beregning);
 })(typeof self !== "undefined" ? self : this, function (B) {
   "use strict";
-  // Feltene i arket Personer, i kolonne B og utover. Bare disse kan endres fra Excel, aldri roller eller annet.
-  const PERSONFELT = ["navn", "konto", "telefon", "epost", "adresse", "postnr", "sted"];
   // egen = arket til den som har sendt inn: bare egne saker, ingenting å fylle ut
-  // kopi = nedlastet eller sendt på e-post: helt låst, for endringer der kommer aldri inn i appen
+  // kopi = nedlastet eller sendt på e-post: det står i arket at det er en kopi
   // logo = bytes (JPG), aar = året som summeres, oppdatert = tekst, perPerson = fra Samleliste
   async function excel(ExcelJS, lister, { lag, logo, aar, oppdatert, perPerson, folk, avstemming = {}, egen = false, kopi = false, bilag = null, tapt = false, farge = "#1B4F8F" }) {
   const BLAA = "FF" + farge.slice(1).toUpperCase(), LYS = "FFEDF3FB", GRAA = "FF5B6573", STREK = "FFD5DEEA", HVIT = "FFFFFFFF", MORK = "FF1D2733", PETROL = "FF1F7A8C", LILLA = "FF6A4C93", SOL = "FFFFC93C", RUST = "FFB85C1E";
@@ -94,22 +92,11 @@
   const hos = new Map(folk.flatMap((f, n) => f.lister.map(l => [l.id ?? l, n]))), hvem = l => hos.get(l.id ?? l);
   const personer = folk.map((f, n) => ({ ...f, n }));
 
-  /* Personene: det eneste arket man skriver i. De gule feltene leses av endringer() under neste gang appen lager boken, så de kommer med overalt.
-     Den skjulte kolonnen M husker hvem raden gjelder og hva appen skrev, så bare det som er endret, hentes inn. */
-  const pe = bok.addWorksheet("Personer"); side(pe, "Personer", [28, 18, 16, 34, 28, 15, 18, 11, 17, 19, 16, 4], true); hode(pe, "Personer " + aar, "Skriv bare i de gule feltene. Åpne Kasserer i appen etterpå, så fylles alle de andre arkene ut.", PETROL);
-  pe.getColumn(13).hidden = true; pe.pageSetup.printArea = null;
-  const apent = (rad, p) => { const verdi = {}; PERSONFELT.forEach((f, i) => {
-    const c = pe.getCell(rad, i + 2); verdi[f] = c.value || ""; if (f !== "navn" && f !== "epost" && (p.egen || p.lister.length) && verdi[f]) return; // har sendt inn selv: retter det selv i appen
-    c.protection = { locked: false }; c.fill = fyll(f === "konto" && p.konto && B.kontofeil(p.konto) ? "FFFFC9C2" : "FFFFF3C4"); c.numFmt = "@"; c.border = { bottom: strek, left: strek, right: strek }; });
-    pe.getCell(rad, 13).value = JSON.stringify({ id: p.id, ny: p.ny, verdi }); pe.getCell(rad, 13).font = { size: 8, color: { argb: HVIT } }; };
-  let pr = tabell(pe, 5, [["Navn"], ["Kontonummer", "@", "midt"], ["Telefon", "@", "midt"], ["E-post"], ["Adresse"], ["Postnummer", "@", "midt"], ["Sted"], ["Km", km, "hoyre", 1], ["Å betale", kr, "hoyre", 1], ["Utbetalt i " + aar, kr, "hoyre", 1], ["Sist utbetalt", dato, "midt"]],
+  /* Personene. Endres i appen, ikke her. */
+  const pe = bok.addWorksheet("Personer"); side(pe, "Personer", [28, 18, 16, 34, 28, 15, 18, 11, 17, 19, 16], true); hode(pe, "Personer " + aar, "Ikke skriv her. Personer legges til og endres i appen, under Kasserer.", PETROL);
+  tabell(pe, 5, [["Navn"], ["Kontonummer", "@", "midt"], ["Telefon", "@", "midt"], ["E-post"], ["Adresse"], ["Postnummer", "@", "midt"], ["Sted"], ["Km", km, "hoyre", 1], ["Å betale", kr, "hoyre", 1], ["Utbetalt i " + aar, kr, "hoyre", 1], ["Sist utbetalt", dato, "midt"]],
     personer.map(p => { const bet = p.lister.filter(l => l.utbetalt && l.sum.sum); return [p.navn, p.konto || "", p.telefon || "", p.epost || "", p.adresse || "", ...B.postdeler(p.poststed), sum(p.lister.filter(l => B.aar(l) === String(aar)), l => l.sum.km10) / 10, o(sum(p.lister.filter(l => !l.utbetalt), l => l.sum.sum)), o(sum(bet.filter(l => l.utbetalt.startsWith(String(aar))), l => l.sum.sum)), d(bet.map(l => l.utbetalt).sort().at(-1))]; }), { tom: "Ingen personer ennå.", farge: PETROL });
-  personer.forEach((p, i) => { if (p.id) apent(6 + i, p); });
-  if (!kopi) {
-  pr++; sett(pe, "B" + pr, "Legg til person", { size: 18, bold: true, color: { argb: RUST } }); pe.getRow(pr).height = 28; pr++;
-  pe.getRow(pr).height = 32; ["Navn", "Kontonummer", "Telefon", "E-post", "Adresse", "Postnummer", "Sted"].forEach((t, i) => { const c = pe.getCell(pr, i + 2); c.value = t; c.fill = fyll(RUST); c.font = { name: FONT, size: 13, bold: true, color: { argb: HVIT } }; c.alignment = { vertical: "middle", wrapText: true, horizontal: [1, 2, 5].includes(i) ? "center" : "left", indent: [1, 2, 5].includes(i) ? 0 : 1 }; });
-  for (let i = 0; i < 4; i++) { pr++; pe.getRow(pr).height = 30; apent(pr, { id: crypto.randomUUID(), ny: true, lister: [] }); for (let k = 2; k < 9; k++) { pe.getCell(pr, k).font = { name: FONT, size: 13, color: { argb: MORK } }; pe.getCell(pr, k).alignment = { vertical: "middle", horizontal: [3, 4, 7].includes(k) ? "center" : "left", indent: [3, 4, 7].includes(k) ? 0 : 1 }; } }
-  }
+  personer.forEach((p, i) => { if (p.konto && B.kontofeil(p.konto)) pe.getCell(6 + i, 3).fill = fyll("FFFFC9C2"); }); // kontonummeret er ikke gyldig
 
   /* 2 – måned for måned */
   const m = bok.addWorksheet("Måned for måned"); side(m, "Måned for måned", [29, ...Array(12).fill(13), 15], true); hode(m, "Måned for måned " + aar, "Ikke skriv her. Alt kommer fra appen. Måneden er den da regningen ble sendt inn. Kvitteringer fra i fjor som ikke skal utbetales, står i desember.", PETROL, false);
@@ -183,8 +170,7 @@
   /* Sist: året samlet, til avstemming. Kassereren har én bok for hvert år; den som sender inn, har ett ark for hvert år i sitt eget. Inngående + sendt inn − utbetalt skal bli det som faktisk står ubetalt, regnet ut hver for seg. */
   const aarene = !egen ? [String(aar)] : [...new Set([String(aar), ...alle.flatMap(l => [B.aar(l), (l.utbetalt || "").slice(0, 4)])])].filter(Boolean).sort().reverse();
   for (const ar of aarene) {
-    const w = bok.addWorksheet("År " + ar); side(w, "År " + ar, [34, 12, 16, 16, 18, 18, 14, 18, 18, 18, 18], true); hode(w, "År " + ar, egen ? "Ikke skriv her. Alt for året samlet." : "Skriv bare i det gule feltet. Alt for året samlet, til avstemming. I det gule feltet skriver du summen som er betalt ut fra banken.", BLAA, false);
-    w.getColumn(13).width = 4; w.getColumn(13).hidden = true;
+    const w = bok.addWorksheet("År " + ar); side(w, "År " + ar, [34, 12, 16, 16, 18, 18, 14, 18, 18, 18, 18], true); hode(w, "År " + ar, egen ? "Ikke skriv her. Alt for året samlet." : "Ikke skriv her. Alt for året samlet, til avstemming. Summen fra banken fylles ut i appen, under Kasserer.", BLAA, false);
     const inn = alle.filter(l => B.aar(l) === ar), bet = alle.filter(l => (l.utbetalt || "").startsWith(ar)), kr_ = r => o(sum(r, l => l.sum.sum)), start = ar + "-01-01", slutt = ar + "-12-31";
     const foer = alle.filter(l => B.aar(l) < ar && (!l.utbetalt || l.utbetalt >= start)), rest = alle.filter(l => B.aar(l) <= ar && (!l.utbetalt || l.utbetalt > slutt));
     let z = 4;
@@ -195,7 +181,7 @@
     const a4 = linje("= Skal stå ubetalt 31. desember", { formula: `${a1}+${a2}-${a3}`, result: o(sum(foer, l => l.sum.sum) + sum(inn, l => l.sum.sum) - sum(bet, l => l.sum.sum)) }, { fet: true, bg: LYS, farge: BLAA }), a5 = linje("Ubetalt i følge listene", kr_(rest));
     const stemmer = (x, y, ok) => ({ formula: `IF(ROUND(${x}-${y},2)=0,"Stemmer","Stemmer ikke")`, result: ok ? "Stemmer" : "Stemmer ikke" }), regel = adr => w.addConditionalFormatting({ ref: adr, rules: [["Stemmer", "FFCFE0F5"], ["Stemmer ikke", "FFFFC9C2"]].map(([t, bg], k) => ({ type: "expression", priority: k + 1, formulae: [`$${adr.replace(/(\d)/, "$$$1")}="${t}"`], style: { fill: { type: "pattern", pattern: "solid", bgColor: { argb: bg } } } })) });
     regel(linje("Kontroll av listene", stemmer(a4, a5, sum(foer, l => l.sum.sum) + sum(inn, l => l.sum.sum) - sum(bet, l => l.sum.sum) === sum(rest, l => l.sum.sum)), { fet: true }));
-    const bank = avstemming[ar] ?? null, bz = z, b1 = linje("Betalt ut i følge banken", bank); for (const k of [5, 6]) { const c = w.getCell(bz, k); c.fill = fyll("FFFFF3C4"); c.protection = { locked: false }; } w.getCell(bz, 13).value = JSON.stringify({ aar: ar, bank });
+    const bank = avstemming[ar] ?? null, b1 = linje("Betalt ut i følge banken", bank);
     linje("Forskjell mot Utbetalt i " + ar, { formula: `IF(${b1}="","",${b1}-${a3})`, result: bank == null ? "" : Math.round((bank - kr_(bet)) * 100) / 100 });
     regel(linje("Kontroll mot banken", { formula: `IF(${b1}="","Ikke fylt ut",IF(ROUND(${b1}-${a3},2)=0,"Stemmer","Stemmer ikke"))`, result: bank == null ? "Ikke fylt ut" : Math.abs(bank - kr_(bet)) < .005 ? "Stemmer" : "Stemmer ikke" }, { fet: true }));
     }
@@ -206,29 +192,10 @@
   }
 
   if (egen) for (const n of ["Personer", "Måned for måned"]) bok.removeWorksheet(bok.getWorksheet(n).id);
-  if (kopi) for (const w of bok.worksheets) {
-    w.eachRow(rad => rad.eachCell(c => { if (typeof c.value === "string" && c.value.startsWith("{")) c.value = null; if (c.protection?.locked === false) { c.protection = { locked: true }; if (c.fill?.fgColor?.argb === "FFFFF3C4") c.fill = { type: "pattern", pattern: "none" }; } }));
-    w.dataValidations.model = {}; if (w !== a) w.getCell("B3").value = `Kopi fra ${oppdatert}. Vil du endre noe, må det gjøres i arket på SharePoint eller i appen.`;
-  }
+  if (kopi) for (const w of bok.worksheets) if (w !== a) w.getCell("B3").value = `Kopi fra ${oppdatert}. Bare til å lese. Endringer gjøres i appen.`;
   // Låst uten passord: hindrer uhell, men filter, kopiering og utskrift virker.
   for (const w of bok.worksheets) await w.protect("", { selectLockedCells: true, selectUnlockedCells: true, autoFilter: true, sort: false, formatColumns: true });
   return bok.xlsx.writeBuffer();
 }
-  /* Det noen har endret siden appen lagde boken: personer [{ id, ny, felt: { konto: "…" } }] og [{ aar, bank }] fra årsarkene. Status og hake leses aldri herfra, de endres bare i appen. */
-  excel.endringer = async (ExcelJS, bytes, aapen) => { // aapen: boken slik den står åpen hos noen nå, fra aapenbok.js
-    const bok = aapen || new ExcelJS.Workbook(); if (!aapen) await bok.xlsx.load(bytes); const ark = bok.getWorksheet("Personer"), ut = []; if (!ark) return ut;
-    const tekst = v => String(v == null ? "" : v.text ?? (v.richText ? v.richText.map(r => r.text).join("") : v.result ?? v)).replace(/\s+/g, " ").trim();
-    ark.eachRow((rad, nr) => {
-      let m; for (const k of [13, 12, 11]) try { m ||= JSON.parse(tekst(rad.getCell(k).value)); } catch { } if (!m || !m.id || !m.verdi) return; // L og K i eldre bøker
-      const felt = {}; PERSONFELT.forEach((f, i) => { if (!(f in m.verdi)) return; let v = tekst(rad.getCell(i + 2).value); if (f === "konto" && v && !B.kontofeil(v)) v = B.visKonto(v); if (f === "telefon") v = B.telefon(v) || v; if (v !== tekst(m.verdi[f])) felt[f] = v; });
-      if ("postnr" in felt || "sted" in felt) { felt.poststed = [felt.postnr ?? m.verdi.postnr, felt.sted ?? m.verdi.sted].filter(Boolean).join(" "); delete felt.postnr; delete felt.sted; }
-      if (m.ny ? felt.navn : Object.keys(felt).length && felt.navn !== "") ut.push({ id: m.id, ny: !!m.ny, felt });
-    });
-    for (const w of bok.worksheets.filter(w => /^År \d{4}$/.test(w.name))) w.eachRow(rad => {
-      let m; for (const k of [13, 11]) try { m ||= JSON.parse(tekst(rad.getCell(k).value)); } catch { } if (!m || !m.aar) return;
-      const v = rad.getCell(5).value, tall = typeof v === "number" ? v : tekst(v) ? (B.ore(tekst(v).replace(/kr/i, "").trim()) ?? NaN) / 100 : null; if (!Number.isNaN(tall) && tall !== m.bank) ut.push({ aar: m.aar, bank: tall });
-    });
-    return ut;
-  };
   return excel;
 });
